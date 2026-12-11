@@ -26,6 +26,9 @@ class TaskTests(unittest.TestCase):
         for name in ("get_doc","get_list","get_all","has_permission"):
             setattr(frappe,name,MagicMock())
         frappe.db = MagicMock()
+        # Taskist installed: Task has its fields (see projectit.tasks.project_tasks).
+        self.taskist = True
+        frappe.get_meta = MagicMock(side_effect=lambda dt: SimpleNamespace(has_field=lambda f: self.taskist and f.startswith("taskist_")))
         utils=ModuleType("frappe.utils")
         utils.cint=lambda value: int(value or 0)
         utils.strip_html=lambda text: text
@@ -61,6 +64,22 @@ class TaskTests(unittest.TestCase):
         filters=self.frappe.get_list.call_args.kwargs["filters"]
         self.assertEqual(filters["name"],["in",["TASK-1"]])
         self.assertEqual(filters["project"],["in",["PROJ-1"]])
+
+    def test_taskists_office_tasks_are_left_out(self):
+        # Payment and purchase requests Taskist files as Tasks (some with a project) are not project work.
+        self.frappe.get_list.return_value=[]
+        self.module.list_tasks()
+        filters=self.frappe.get_list.call_args.kwargs["filters"]
+        self.assertEqual(filters["taskist_reference_todo"],["is","not set"])
+        self.assertEqual(filters["taskist_process_rule"],["is","not set"])
+        self.module.work_tasks("PROJ-1")
+        self.assertEqual(self.frappe.get_list.call_args.kwargs["filters"]["taskist_reference_todo"],["is","not set"])
+
+    def test_sites_without_taskist_filter_nothing_extra(self):
+        self.taskist=False
+        self.frappe.get_list.return_value=[]
+        self.module.list_tasks()
+        self.assertNotIn("taskist_reference_todo",self.frappe.get_list.call_args.kwargs["filters"])
 
     def test_foreign_project_filter_rejected(self):
         with self.assertRaises(PermissionError):self.module.list_tasks(project="PROJ-OTHER")

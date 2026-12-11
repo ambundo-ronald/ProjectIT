@@ -10,6 +10,19 @@ from frappe.utils import cint, strip_html
 
 FIELDS = ["name", "subject", "project", "parent_task", "is_group", "status", "priority", "exp_end_date", "progress", "modified"]
 STATUSES = ("Open", "Working", "Pending Review", "Completed", "Cancelled")
+# Taskist (when installed) also files office work as Tasks: payment requests, purchase requests and the like, made
+# from ToDo assignments or its process rules. Some copy a project from the document they came from, but they are not
+# project work, so Techy's task screens leave them out.
+TASKIST_FIELDS = ("taskist_reference_todo", "taskist_process_rule")
+
+
+def project_tasks(filters):
+    """`filters` narrowed to real project tasks: without Taskist's office tasks."""
+    meta = frappe.get_meta("Task")
+    for field in TASKIST_FIELDS:
+        if meta.has_field(field):
+            filters[field] = ["is", "not set"]
+    return filters
 
 
 def _manager():
@@ -82,6 +95,7 @@ def list_tasks(project=None, start=0, mine=1, page_length=None, status=None):
             filters["project"] = ["in", projects or [""]]
     if cint(mine) or not _manager():
         filters["name"] = ["in", _assigned_names() or [""]]
+    project_tasks(filters)
     start = max(0, cint(start))
     size = cint(page_length) if cint(page_length) in (25, 50, 100) else 50
     # Count what the user may see, then read just this page (both through get_list permissions).
@@ -105,7 +119,7 @@ def list_tasks(project=None, start=0, mine=1, page_length=None, status=None):
 @frappe.whitelist()
 def get_task(name):
     doc = _task(name)
-    children_filters = {"parent_task": doc.name, "project": doc.project, "is_template": 0}
+    children_filters = project_tasks({"parent_task": doc.name, "project": doc.project, "is_template": 0})
     if not _manager():
         children_filters["name"] = ["in", _assigned_names() or [""]]
     children = frappe.get_list("Task", filters=children_filters, fields=FIELDS,
@@ -238,6 +252,6 @@ def work_tasks(project):
     if project not in _allocated_projects():
         frappe.throw(_("You are not allocated to this project."), frappe.PermissionError)
     frappe.get_doc("Project", project).check_permission("read")
-    return frappe.get_list("Task", filters={"project": project, "is_group": 0, "is_template": 0,
-        "name": ["in", _assigned_names() or [""]], "status": ["not in", ["Completed", "Cancelled"]]},
+    return frappe.get_list("Task", filters=project_tasks({"project": project, "is_group": 0, "is_template": 0,
+        "name": ["in", _assigned_names() or [""]], "status": ["not in", ["Completed", "Cancelled"]]}),
         fields=["name", "subject"], order_by="subject asc", limit_page_length=0)
