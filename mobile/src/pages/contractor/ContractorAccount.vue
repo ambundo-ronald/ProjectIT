@@ -79,14 +79,13 @@
           </div>
         </div>
         <p v-if="inviteError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ inviteError }}</p>
-        <div v-if="link" class="rounded-lg bg-green-50 p-3 text-sm text-green-900">
-          <p>{{ emailed ? 'Invite sent.' : 'The email could not be sent.' }} You can also share this link:</p>
-          <input :value="link" readonly class="input mt-2 font-mono text-xs" aria-label="Invite link" @focus="$event.target.select()" />
+        <div v-if="sent" class="rounded-lg bg-green-50 p-3 text-sm text-green-900">
+          <p>{{ emailed ? 'Invite sent. They get an email with a link to set their password.' : 'The email could not be sent. Ask us to send the link.' }}</p>
         </div>
       </form>
       <template #footer>
-        <button class="btn btn-secondary" @click="inviting = false">{{ link ? 'Done' : 'Cancel' }}</button>
-        <button v-if="!link" type="submit" form="crew-invite" class="btn btn-primary" :disabled="busy">Send invite</button>
+        <button class="btn btn-secondary" @click="inviting = false">{{ sent ? 'Done' : 'Cancel' }}</button>
+        <button v-if="!sent" type="submit" form="crew-invite" class="btn btn-primary" :disabled="busy">Send invite</button>
       </template>
     </Modal>
   </div>
@@ -114,7 +113,7 @@ const teamError = ref('')
 const busy = ref(false)
 const inviting = ref(false)
 const inviteError = ref('')
-const link = ref('')
+const sent = ref(false)
 const emailed = ref(false)
 const form = reactive({ full_name: '', email: '', phone: '', member_role: 'Crew' })
 
@@ -129,7 +128,7 @@ async function loadTeam() {
 function openInvite() {
   Object.assign(form, { full_name: '', email: '', phone: '', member_role: 'Crew' })
   inviteError.value = ''
-  link.value = ''
+  sent.value = false
   inviting.value = true
 }
 async function invite() {
@@ -137,7 +136,7 @@ async function invite() {
   inviteError.value = ''
   try {
     const r = await api('projectit.contractors.invite_member', { ...form })
-    link.value = r.link
+    sent.value = true
     emailed.value = r.emailed
     loadTeam()
   } catch (e) {
