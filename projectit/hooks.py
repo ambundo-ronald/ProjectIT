@@ -94,10 +94,11 @@ doctype_js = {"Project": "public/js/project.js", "Task": "public/js/task.js",
 
 # before_install = "projectit.install.before_install"
 after_install = ["projectit.setup.ensure_access_fields", "projectit.setup.ensure_ops_defaults",
-    "projectit.setup.ensure_contractor_role", "projectit.setup.ensure_task_permissions", "projectit.setup.ensure_customer_roles"]
+    "projectit.setup.ensure_contractor_role", "projectit.setup.ensure_task_permissions", "projectit.setup.ensure_customer_roles",
+    "projectit.sidebar.add_project_summary_to_sidebar"]
 after_migrate = ["projectit.setup.ensure_access_fields", "projectit.setup.ensure_ops_defaults",
     "projectit.setup.ensure_contractor_role", "projectit.setup.ensure_task_permissions", "projectit.setup.ensure_customer_roles",
-    "projectit.whatsapp.ensure_verify_token"]
+    "projectit.whatsapp.ensure_verify_token", "projectit.sidebar.add_project_summary_to_sidebar"]
 
 # Uninstallation
 # ------------
