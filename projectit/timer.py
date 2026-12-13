@@ -65,22 +65,53 @@ def _sync(work_order, before):
 
 
 def _at(value):
-    """When a start or stop really happened: the phone's time if it was offline (within limits), else now."""
+    """When a start or stop really happened: the phone's time if it was offline (within limits), else now.
+    A time we cannot read, or one outside the limits, is refused rather than quietly replaced with now, which
+    would log hours nobody worked."""
     now = now_datetime()
     if not value:
         return now
     try:
         when = get_datetime(str(value).replace("T", " "))
     except Exception:
-        return now
-    if when > add_to_date(now, minutes=5) or when < add_to_date(now, hours=-OFFLINE_HOURS):
-        return now
+        when = None
+    if not when:
+        frappe.throw(_("The phone sent a time we could not read. Add this time by hand instead."))
+    if when > add_to_date(now, minutes=5):
+        frappe.throw(_("The phone's clock is ahead of the server. Check its date and time, then add this time by hand."))
+    if when < add_to_date(now, hours=-OFFLINE_HOURS):
+        frappe.throw(_("This was more than {0} hours ago. Add this time by hand instead.").format(OFFLINE_HOURS))
     return min(when, now)
 
 
 def _close(entry, ended_at=None):
-    ended_at = max(get_datetime(ended_at or now_datetime()), get_datetime(entry.started_at))
-    frappe.db.set_value(DOCTYPE, entry.name, {"ended_at": ended_at, "hours": _hours(entry.started_at, ended_at)})
+    """Stop one entry. A clock left running past MAX_MINUTES is cut there and flagged on the job, so a
+    forgotten timer never bills days of labour."""
+    started = get_datetime(entry.started_at)
+    ended_at = max(get_datetime(ended_at or now_datetime()), started)
+    limit = add_to_date(started, minutes=MAX_MINUTES)
+    capped = ended_at > limit
+    if capped:
+        ended_at = limit
+    frappe.db.set_value(DOCTYPE, entry.name, {"ended_at": ended_at, "hours": _hours(started, ended_at)})
+    if capped:
+        from frappe.utils import escape_html
+        name = frappe.utils.get_fullname(entry.user)
+        frappe.get_doc("Task", entry.work_order).add_comment("Info", escape_html(_(
+            "{0}'s timer ran for more than 24 hours, so it was stopped at 24 hours. Check the time entry.").format(name)))
+    return capped
+
+
+def stop_forgotten():
+    """Hourly: stop clocks left running past MAX_MINUTES and tell the person, so the job's hours stay true."""
+    limit = add_to_date(now_datetime(), minutes=-MAX_MINUTES)
+    rows = frappe.get_all(DOCTYPE, filters={"ended_at": ["is", "not set"], "started_at": ["<", limit]},
+        fields=FIELDS, limit_page_length=500)
+    for row in rows:
+        before = logged_total(row.work_order)
+        _close(row)
+        _sync(row.work_order, before)
+        ops.notify([row.user], _("Your timer was stopped after 24 hours"), "Task", row.work_order)
 
 
 def _people(work_order):

@@ -228,9 +228,10 @@ const SentLink = (p) =>
   h('div', { class: 'space-y-3 text-sm' }, [
     h('p', { class: 'flex items-start gap-2 ' + (p.sent.emailed ? 'text-green-700' : 'text-amber-800') }, [
       h(FeatherIcon, { name: p.sent.emailed ? 'check-circle' : 'alert-triangle', class: 'mt-0.5 h-4 w-4 shrink-0' }),
-      (p.sent.emailed ? `We emailed ${p.sent.email} a link to set their password.` : `The email could not be sent from this site. Share this link with ${p.sent.name} another way.`) + (p.sent.whatsapped ? ' It is also on its way by WhatsApp.' : ''),
+      (p.sent.emailed ? `We emailed ${p.sent.email} a link to set their password.` : p.sent.link ? `The email could not be sent from this site. Share this link with ${p.sent.name} another way.` : 'The email could not be sent from this site. Ask us to send the link.') + (p.sent.whatsapped ? ' It is also on its way by WhatsApp.' : ''),
     ]),
-    h('div', { class: 'flex gap-2' }, [
+    // Only staff get the link back (see projectit.customer_accounts.invite).
+    p.sent.link && h('div', { class: 'flex gap-2' }, [
       h('input', { class: 'input font-mono text-xs', readonly: true, value: p.sent.link, 'aria-label': 'Sign-in link', onFocus: (e) => e.target.select() }),
       h('button', { type: 'button', class: 'btn btn-secondary shrink-0', onClick: () => navigator.clipboard?.writeText(p.sent.link).then(() => toast({ title: 'Link copied', icon: 'check', iconClasses: 'text-green-600', position: 'top-center' })) }, [
         h(FeatherIcon, { name: 'copy', class: 'h-4 w-4' }), 'Copy']),

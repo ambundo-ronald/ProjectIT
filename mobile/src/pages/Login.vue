@@ -6,6 +6,8 @@
         <img :src="isNative && server.logo ? server.logo : APP_ICON" alt="" class="h-14 w-14 rounded-2xl bg-panel object-contain shadow-card" @error="(e) => (e.target.src = APP_ICON)" />
         <h1 class="mt-4 text-[24px] font-semibold tracking-tight">{{ isNative && server.url ? `Sign in to ${server.company}` : 'Sign in to Techy App' }}</h1>
         <p class="mt-1 text-sm text-gray-500">{{ isNative ? 'For our team and our customers.' : 'Work orders, field work and your team, in one place.' }}</p>
+        <!-- The address, not the name or logo a site shows, is what tells the person whose site this is. -->
+        <p v-if="isNative && server.url" class="mt-3 rounded-lg bg-panel px-3 py-1.5 font-mono text-sm font-medium text-gray-900 shadow-card">{{ server.url.replace(/^https?:\/\//, '') }}</p>
       </div>
 
       <!-- Phone app, first time: which company's Techy site -->

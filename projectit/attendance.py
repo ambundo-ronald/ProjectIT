@@ -19,6 +19,7 @@ import frappe
 from frappe import _
 from frappe.utils import get_datetime, get_time, now_datetime
 
+from projectit.replay import idempotent
 from projectit.work_time import split_work_time
 
 OFFLINE_HOURS = 24
@@ -284,6 +285,7 @@ def get_attendance_status():
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent
 def add_photo(timesheet, photo, caption="", at=None):
     employee = _employee(lock=True)
     doc = frappe.get_doc("Timesheet", timesheet, for_update=True)

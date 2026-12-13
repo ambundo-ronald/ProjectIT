@@ -25,6 +25,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 
+from projectit.replay import idempotent
 from projectit import contractors, ops
 
 LINE = "Techy Contractor Pay Line"
@@ -370,6 +371,7 @@ def _owners(contractor):
 # Bought on site ------------------------------------------------------------------------------------------------
 
 @frappe.whitelist(methods=["POST"])
+@idempotent
 def log_purchase(work_order, description, amount, photo, qty=1, at=None):
     """Something the crew bought on site for the job, with a photo of the receipt."""
     doc = _job(work_order)

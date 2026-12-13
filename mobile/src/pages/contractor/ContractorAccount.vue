@@ -65,7 +65,7 @@
 
     <AccountPrivacy />
 
-    <button class="btn btn-secondary w-full text-red-600" :disabled="session.logout.loading" @click="session.logout.submit()"><FeatherIcon name="log-out" class="h-4 w-4" />Sign out</button>
+    <button class="btn btn-secondary w-full text-red-600" :disabled="session.logout.loading" @click="signOutHere(session.logout)"><FeatherIcon name="log-out" class="h-4 w-4" />Sign out</button>
 
     <Modal v-model="inviting" title="Add someone" subtitle="They get an email with a link to set their password, then sign in to this app.">
       <form id="crew-invite" class="space-y-3" @submit.prevent="invite">
@@ -79,14 +79,13 @@
           </div>
         </div>
         <p v-if="inviteError" role="alert" class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{{ inviteError }}</p>
-        <div v-if="link" class="rounded-lg bg-green-50 p-3 text-sm text-green-900">
-          <p>{{ emailed ? 'Invite sent.' : 'The email could not be sent.' }} You can also share this link:</p>
-          <input :value="link" readonly class="input mt-2 font-mono text-xs" aria-label="Invite link" @focus="$event.target.select()" />
+        <div v-if="sent" class="rounded-lg bg-green-50 p-3 text-sm text-green-900">
+          <p>{{ emailed ? 'Invite sent. They get an email with a link to set their password.' : 'The email could not be sent. Ask us to send the link.' }}</p>
         </div>
       </form>
       <template #footer>
-        <button class="btn btn-secondary" @click="inviting = false">{{ link ? 'Done' : 'Cancel' }}</button>
-        <button v-if="!link" type="submit" form="crew-invite" class="btn btn-primary" :disabled="busy">Send invite</button>
+        <button class="btn btn-secondary" @click="inviting = false">{{ sent ? 'Done' : 'Cancel' }}</button>
+        <button v-if="!sent" type="submit" form="crew-invite" class="btn btn-primary" :disabled="busy">Send invite</button>
       </template>
     </Modal>
   </div>
@@ -100,6 +99,7 @@ import Dropdown from '@/components/ops/Dropdown.vue'
 import AccountPrivacy from '@/components/ops/AccountPrivacy.vue'
 import { contractor } from '@/data/contractor'
 import { session } from '@/data/session'
+import { signOutHere } from '@/data/device_data'
 import { theme, setTheme } from '@/data/theme'
 import { push, enablePush, disablePush, checkPush } from '@/data/push'
 import { api } from '@/data/ops'
@@ -114,7 +114,7 @@ const teamError = ref('')
 const busy = ref(false)
 const inviting = ref(false)
 const inviteError = ref('')
-const link = ref('')
+const sent = ref(false)
 const emailed = ref(false)
 const form = reactive({ full_name: '', email: '', phone: '', member_role: 'Crew' })
 
@@ -129,7 +129,7 @@ async function loadTeam() {
 function openInvite() {
   Object.assign(form, { full_name: '', email: '', phone: '', member_role: 'Crew' })
   inviteError.value = ''
-  link.value = ''
+  sent.value = false
   inviting.value = true
 }
 async function invite() {
@@ -137,7 +137,7 @@ async function invite() {
   inviteError.value = ''
   try {
     const r = await api('projectit.contractors.invite_member', { ...form })
-    link.value = r.link
+    sent.value = true
     emailed.value = r.emailed
     loadTeam()
   } catch (e) {

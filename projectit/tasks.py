@@ -146,6 +146,9 @@ def update_status(name, status, modified):
         frappe.throw(_("This task uses an ERPNext Workflow. Use its workflow actions in Desk."))
     if status not in STATUSES or (status == "Cancelled" and not _manager()):
         frappe.throw(_("This status change is not allowed."), frappe.PermissionError)
+    if doc.get("custom_work_order"):
+        # Work orders have their own rules (only a manager completes one): see projectit.work_orders.
+        frappe.throw(_("Change this job from its work order screen."), frappe.PermissionError)
     if str(doc.modified) != str(modified):
         frappe.throw(_("This task changed. Refresh it before saving."))
     doc.status = status

@@ -206,6 +206,9 @@ def list_accounts(customer=None, equipment=None):
 
 def _contact(user, full_name, email, customer, phone=None):
     name = frappe.db.get_value("Contact", {"email_id": email}, "name")
+    if name and _linked_elsewhere(name, customer):
+        # Never move another customer's or supplier's contact under this customer: make a new one.
+        name = None
     contact = frappe.get_doc("Contact", name) if name else frappe.new_doc("Contact")
     if not name:
         first, _sep, last = full_name.partition(" ")
@@ -219,6 +222,29 @@ def _contact(user, full_name, email, customer, phone=None):
     contact.flags.ignore_permissions = True
     contact.save() if name else contact.insert()
     return contact.name
+
+
+def _linked_elsewhere(contact, customer):
+    """Whether the Contact is linked to anything other than this customer."""
+    links = frappe.get_all("Dynamic Link", filters={"parenttype": "Contact", "parent": contact},
+        fields=["link_doctype", "link_name"])
+    return any(not (l.link_doctype == "Customer" and l.link_name == customer) for l in links)
+
+
+def _check_existing_user(existing, email, staff):
+    """An invite may only make a new account. Reusing an existing one (a portal user, a contractor, a switched-off
+    account) is for staff only, and never switches a disabled account back on: an outsider who could do that would
+    get a working sign-in link for someone else's account."""
+    if not existing:
+        return
+    from projectit.contractors import is_contractor
+    if is_contractor(email):
+        frappe.throw(_("{0} is a contractor's account. Use a different email.").format(email))
+    if not staff:
+        frappe.throw(_("{0} already has an account on this site. Ask us to add them.").format(email),
+            frappe.PermissionError)
+    if not existing.enabled:
+        frappe.throw(_("{0} is switched off. Switch the user on first if they should have access again.").format(email))
 
 
 def _invite_link(user):
@@ -267,9 +293,10 @@ def invite(full_name, email, access="Operator", customer=None, equipment=None, m
         frappe.throw(_("Only we can add another customer admin. Ask us."), frappe.PermissionError)
     chosen = _machines_for(customer, machines if machines is not None else ([equipment] if equipment else []))
 
-    existing = frappe.db.get_value("User", email, ["name", "user_type"], as_dict=True)
+    existing = frappe.db.get_value("User", email, ["name", "user_type", "enabled"], as_dict=True)
     if existing and existing.user_type == "System User":
         frappe.throw(_("{0} is a staff account. Use a different email for the customer app.").format(email))
+    _check_existing_user(existing, email, staff)
     other = frappe.db.get_value(DOCTYPE, {"user": email}, ["name", "customer"], as_dict=True)
     if other and other.customer != customer:
         frappe.throw(_("{0} already has an account with another customer.").format(email))
@@ -286,7 +313,8 @@ def invite(full_name, email, access="Operator", customer=None, equipment=None, m
         user.insert()
     user.flags.ignore_permissions = True
     user.add_roles(ACCESS[access])
-    frappe.db.set_value("User", email, "enabled", 1)
+    if not existing:
+        frappe.db.set_value("User", email, "enabled", 1)
 
     doc = frappe.get_doc({"doctype": DOCTYPE, "user": email, "customer": customer, "access": access, "enabled": 1,
         "invited_by": frappe.session.user, "invited_on": now_datetime(),
@@ -303,7 +331,7 @@ def invite(full_name, email, access="Operator", customer=None, equipment=None, m
             frappe.throw(_("Enter their phone number to send the invitation by WhatsApp."))
         wa.set_number(doc.name, phone, True)
         whatsapped = wa.invite(email, full_name, link, customer_name)
-    return {"account": _row(frappe.get_doc(DOCTYPE, doc.name)), "link": link,
+    return {"account": _row(frappe.get_doc(DOCTYPE, doc.name)), "link": link if staff else None,
         "emailed": _send(email, full_name, link, customer_name), "whatsapped": whatsapped}
 
 
@@ -345,5 +373,6 @@ def resend_invite(user, customer=None, equipment=None):
         frappe.throw(_("Ask us to send a customer admin a new link."), frappe.PermissionError)
     link = _invite_link(doc.user)
     from projectit import whatsapp as wa
-    return {"link": link, "emailed": _send(doc.user, doc.full_name or doc.user, link, doc.customer_name),
+    # Only staff see the link: a customer admin who had it could sign in as their own operator.
+    return {"link": link if staff else None, "emailed": _send(doc.user, doc.full_name or doc.user, link, doc.customer_name),
         "whatsapped": wa.invite(doc.user, doc.full_name, link, doc.customer_name)}

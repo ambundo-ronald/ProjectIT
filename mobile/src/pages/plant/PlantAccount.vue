@@ -83,7 +83,7 @@
 
     <AccountPrivacy />
 
-    <button class="btn btn-secondary w-full text-red-600" :disabled="session.logout.loading" @click="session.logout.submit()"><FeatherIcon name="log-out" class="h-4 w-4" />Sign out</button>
+    <button class="btn btn-secondary w-full text-red-600" :disabled="session.logout.loading" @click="signOutHere(session.logout)"><FeatherIcon name="log-out" class="h-4 w-4" />Sign out</button>
   </div>
 </template>
 <script setup>
@@ -94,6 +94,7 @@ import CustomerAccessCard from '@/components/ops/CustomerAccessCard.vue'
 import AccountPrivacy from '@/components/ops/AccountPrivacy.vue'
 import { plant } from '@/data/plant'
 import { session } from '@/data/session'
+import { signOutHere } from '@/data/device_data'
 import { theme, setTheme } from '@/data/theme'
 import { push, enablePush, disablePush, checkPush, testPush } from '@/data/push'
 import { request } from '@/data/ops'

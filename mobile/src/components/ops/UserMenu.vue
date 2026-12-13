@@ -53,7 +53,7 @@
         <AccountPrivacy compact />
       </div>
       <div class="border-t border-gray-100 pt-1">
-        <button class="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-red-600 hover:bg-red-50" role="menuitem" :disabled="session.logout.loading" @click="session.logout.submit()"><FeatherIcon name="log-out" class="h-4 w-4" />Sign out</button>
+        <button class="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-red-600 hover:bg-red-50" role="menuitem" :disabled="session.logout.loading" @click="signOutHere(session.logout)"><FeatherIcon name="log-out" class="h-4 w-4" />Sign out</button>
       </div>
     </template>
   </Dropdown>
@@ -64,6 +64,7 @@ import Dropdown from './Dropdown.vue'
 import UserAvatar from './UserAvatar.vue'
 import AccountPrivacy from './AccountPrivacy.vue'
 import { session, whoAmI } from '@/data/session'
+import { signOutHere } from '@/data/device_data'
 import { computed, ref } from 'vue'
 import { me } from '@/data/ops'
 import PresenceDot from './PresenceDot.vue'

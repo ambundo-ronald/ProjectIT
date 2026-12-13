@@ -19,6 +19,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
+from projectit.replay import idempotent
 from projectit import ops
 
 TYPES = ("Counter", "Gauge")
@@ -45,6 +46,19 @@ def _check_machine(equipment=None, asset=None):
             frappe.throw(_("Asset {0} was not found.").format(asset), frappe.DoesNotExistError)
     elif not frappe.db.exists("Techy Equipment", equipment):
         frappe.throw(_("Equipment {0} was not found.").format(equipment), frappe.DoesNotExistError)
+    _check_contractor(equipment, asset)
+
+
+def _check_contractor(equipment=None, asset=None):
+    """A contractor's people only see the meters of machines on jobs they can see, never every customer's."""
+    from projectit import contractors
+    if not contractors.is_contractor():
+        return
+    filters = {"custom_equipment": equipment} if equipment else {"custom_asset": asset}
+    jobs = frappe.get_all("Task", filters={**filters, "custom_work_order": 1},
+        fields=["name", "custom_contractor", "parent_task"], order_by="modified desc", limit_page_length=200)
+    if not any(contractors.sees_job(job) for job in jobs):
+        frappe.throw(_("This machine is not on one of your jobs."), frappe.PermissionError)
 
 
 def _meter(name, for_update=False):
@@ -205,10 +219,14 @@ def _job_for_reading(work_order, meter):
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent
 def record_reading(meter, value, work_order=None, note=None, reset=0, confirm=0):
     """Record a reading. An unusual one is not saved until the person confirms it (`confirm=1`); a reading sent
     later from a phone that was offline (`confirm=2`) is saved and marked unusual without asking."""
     doc = _meter(meter, for_update=True)
+    from projectit import contractors
+    if contractors.is_contractor() and not work_order:
+        frappe.throw(_("Record the reading from the job."), frappe.PermissionError)
     reset = bool(cint(reset))
     if reset and not ops.manager():
         frappe.throw(_("Only managers can record a replaced or reset meter."), frappe.PermissionError)

@@ -251,12 +251,19 @@ def invite_member(contractor=None, full_name=None, email=None, member_role="Crew
         frappe.throw(_("Choose Owner, Lead or Crew."))
     if member_role == "Owner" and not staff:
         frappe.throw(_("Only we can add another owner. Ask us."), frappe.PermissionError)
-    existing = frappe.db.get_value("User", email, ["name", "user_type"], as_dict=True)
+    existing = frappe.db.get_value("User", email, ["name", "user_type", "enabled"], as_dict=True)
     if existing and existing.user_type == "System User":
         frappe.throw(_("{0} is a staff account. Use a different email for a contractor.").format(email))
     from projectit.customer_accounts import is_customer
     if existing and is_customer(email):
         frappe.throw(_("{0} is a customer's account. Use a different email.").format(email))
+    if existing and not staff:
+        # Only staff may give an existing account to a contractor: an owner who could would get a working
+        # sign-in link for someone else's account.
+        frappe.throw(_("{0} already has an account on this site. Ask us to add them.").format(email),
+            frappe.PermissionError)
+    if existing and not existing.enabled:
+        frappe.throw(_("{0} is switched off. Switch the user on first if they should have access again.").format(email))
     other = frappe.db.get_value(MEMBER, {"user": email, "parenttype": DOCTYPE}, "parent")
     if other:
         frappe.throw(_("{0} already belongs to a contractor.").format(email) if other != contractor
@@ -271,7 +278,8 @@ def invite_member(contractor=None, full_name=None, email=None, member_role="Crew
         user.insert()
     user.flags.ignore_permissions = True
     user.add_roles(ROLE)
-    frappe.db.set_value("User", email, "enabled", 1)
+    if not existing:
+        frappe.db.set_value("User", email, "enabled", 1)
     doc = _contractor_doc(contractor, write=True)
     doc.append("members", {"user": email, "full_name": full_name, "member_role": member_role, "enabled": 1,
         "phone": phone, "invited_on": now_datetime()})
@@ -279,7 +287,9 @@ def invite_member(contractor=None, full_name=None, email=None, member_role="Crew
     from projectit.customer_accounts import _invite_link
     link = _invite_link(email)
     row = next(r for r in doc.members if r.user == email)
-    return {"member": _member_row(doc, row), "link": link, "emailed": _email(email, full_name, link, doc.contractor_name)}
+    # Only staff see the link: an owner who had it could sign in as their own crew.
+    return {"member": _member_row(doc, row), "link": link if staff else None,
+        "emailed": _email(email, full_name, link, doc.contractor_name)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -326,7 +336,7 @@ def resend_invite(user, contractor=None):
         frappe.throw(_("Ask us to send an owner a new link."), frappe.PermissionError)
     from projectit.customer_accounts import _invite_link
     link = _invite_link(user)
-    return {"link": link, "emailed": _email(user, row.full_name or user, link, doc.contractor_name)}
+    return {"link": link if staff else None, "emailed": _email(user, row.full_name or user, link, doc.contractor_name)}
 
 
 # Managers: the contractors -------------------------------------------------------------------------------------

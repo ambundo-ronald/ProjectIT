@@ -240,6 +240,28 @@ def create_invoice(jobs):
     return {"invoice": invoice.name, "grand_total": invoice.grand_total, "currency": invoice.currency}
 
 
+def _jobs_named_in(invoice):
+    """The Techy jobs a Sales Invoice was made for, from the remarks create_invoice wrote."""
+    remarks = frappe.db.get_value("Sales Invoice", invoice, "remarks") or ""
+    prefix = _("Techy Ops jobs: {0}").format("")
+    line = next((l for l in remarks.splitlines() if l.startswith(prefix)), "")
+    return [n.strip() for n in line[len(prefix):].split(",") if n.strip()]
+
+
+def relink_amended(doc, method=None):
+    """A cancelled Techy invoice was amended: the new draft bills the same jobs, so link them to it again.
+    Without this the jobs look uninvoiced after the cancel and can be invoiced a second time."""
+    if not doc.get("amended_from"):
+        return
+    for name in _jobs_named_in(doc.amended_from):
+        row = frappe.db.get_value("Task", name, ["custom_work_order", "custom_sales_invoice"], as_dict=True)
+        if not row or not row.custom_work_order or row.custom_sales_invoice:
+            continue
+        frappe.db.set_value("Task", name, "custom_sales_invoice", doc.name)
+        frappe.get_doc("Task", name).add_comment("Info", escape(_("Invoice {0} was amended as {1}; the job is "
+            "invoiced on {1}.").format(doc.amended_from, doc.name)))
+
+
 def release_jobs(doc, method=None):
     """Sales Invoice cancelled or deleted: its jobs can be invoiced again."""
     for task in frappe.get_all("Task", filters={"custom_sales_invoice": doc.name}, pluck="name"):

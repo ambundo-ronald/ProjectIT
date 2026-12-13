@@ -64,7 +64,10 @@ async function open(url, router) {
     return router.replace({ name: 'Login' })
   }
   const host = link.site.replace(/^https:\/\//, '')
-  if (server.token && !window.confirm(`This link is for ${host}. Sign out of ${server.company || server.url} and open it?`)) return
+  // Any web page can open a techyapp:// link. Never switch the app to another site without the person seeing the
+  // full address: a look-alike site would otherwise show its own name and logo on the sign-in screen.
+  const current = server.url ? ` Signing out of ${server.url.replace(/^https?:\/\//, '')}.` : ''
+  if (!window.confirm(`This link opens the app on ${host}.${current}\n\nOnly continue if ${host} is your company's own address. Never type your password on a site you do not know.`)) return
   if (server.token) await signOut()
   try {
     await chooseServer(link.site)

@@ -55,6 +55,18 @@ export const offline = reactive({ online: typeof navigator === 'undefined' || na
 
 /* IndexedDB --------------------------------------------------------------------------------------------- */
 let dbp = null
+/** Close the database (before it is deleted on sign-out: see data/device_data.js). */
+export async function closeOfflineDb() {
+  if (dbp) {
+    try {
+      ;(await dbp).close()
+    } catch (e) {
+      /* it never opened */
+    }
+  }
+  dbp = null
+  Object.assign(offline, { pending: 0, failed: [] })
+}
 function db() {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
@@ -325,7 +337,9 @@ async function queue(method, args) {
     throw error
   }
   const queued = spec.stamp ? { ...args, at: localNow() } : args
-  const id = await put('outbox', { method, args: queued, job, target, label: spec.label(args), created: Date.now() })
+  // A random id per change: the server applies a change it already has once (see projectit/replay.py).
+  const cid = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`
+  const id = await put('outbox', { method, args: queued, cid, job, target, label: spec.label(args), created: Date.now() })
   const boot = await get('cache', keyOf(BOOT, {})).catch(() => null)
   const ctx = { id, now: localNow(), me: { user: boot?.value?.user, full_name: boot?.value?.full_name || 'You' } }
   let value = null
@@ -379,10 +393,9 @@ export async function sync() {
       }
       try {
         if (item.method === 'projectit.procedures.answer' && !args.confirm) args.confirm = 2 // nobody to ask any more
-        if (item.method === 'projectit.work_orders.update_work_order') {
-          // The job may have changed since; the change made on the phone wins.
-          args.modified = (await request(DETAIL, { name: args.name })).work_order.modified
-        }
+        // update_work_order keeps the `modified` the phone saw: if a manager changed the job meanwhile, the server
+        // refuses it and it shows in the failed list for the person to retry or discard, instead of overwriting.
+        if (item.cid) args.client_id = item.cid
         const result = await request(item.method, args)
         if (['projectit.attendance.check_in', 'projectit.site_visits.check_in'].includes(item.method) && result?.name) {
           created[`pending-${item.id}`] = result.name
