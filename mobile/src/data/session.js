@@ -5,6 +5,7 @@ import { createResource } from 'frappe-ui'
 import { userResource } from './user'
 import { isNative, server } from './native'
 import { takeTarget } from './applinks'
+import { claimDevice, forgetDevice } from './device_data'
 
 export function sessionUser() {
   // The phone app has no session cookie: it is signed in while it holds a token (data/native.js).
@@ -43,6 +44,8 @@ export const session = reactive({
       }
       userResource.reload()
       session.user = sessionUser()
+      // A phone that held someone else's offline data forgets it first.
+      claimDevice(session.user)
       session.login.reset()
       router.replace(takeTarget() || data.default_route || '/home')
     },
@@ -55,9 +58,10 @@ export const session = reactive({
   logout: createResource({
     url: 'frappe.handler.logout',
     method: 'POST',
-    onSuccess() {
+    async onSuccess() {
       userResource.reset()
       session.user = sessionUser()
+      await forgetDevice()
       router.replace({ name: 'Login' })
     },
   }),

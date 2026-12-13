@@ -9,6 +9,7 @@ import frappe
 from frappe import _
 from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
+from projectit.replay import idempotent
 from projectit import (billing, contractors, equipment as installed, failures, meters, ops, parts, permissions,
     procedures, ratings, service_report, sla, timer)
 
@@ -424,6 +425,7 @@ def toggle_step(name, step, done):
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent
 def add_comment(name, content):
     doc = _work_order(name, write=True)
     content = ops.text(content, "a comment", 4000)
@@ -437,6 +439,7 @@ def add_comment(name, content):
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent
 def attach_photo(name, content):
     doc = _work_order(name, write=True)
     ops.save_photo("Task", doc.name, content, "work-order")

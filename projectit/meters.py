@@ -19,6 +19,7 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_datetime, getdate, now_datetime, nowdate
 
+from projectit.replay import idempotent
 from projectit import ops
 
 TYPES = ("Counter", "Gauge")
@@ -218,6 +219,7 @@ def _job_for_reading(work_order, meter):
 
 
 @frappe.whitelist(methods=["POST"])
+@idempotent
 def record_reading(meter, value, work_order=None, note=None, reset=0, confirm=0):
     """Record a reading. An unusual one is not saved until the person confirms it (`confirm=1`); a reading sent
     later from a phone that was offline (`confirm=2`) is saved and marked unusual without asking."""
