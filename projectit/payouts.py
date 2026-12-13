@@ -159,6 +159,9 @@ def create_bills(up_to=None, contractors=None):
         frappe.throw(_("Choose the contractors to bill."))
     made, failed = [], []
     for contractor in names:
+        # Lock the contractor first and read its lines after, so two payout runs at once cannot bill the same
+        # lines twice: the second waits here, then finds them already billed.
+        frappe.db.get_value("Techy Contractor", contractor, "name", for_update=True)
         rows = frappe.get_all(LINE, filters={"contractor": contractor, "status": "Approved",
             "purchase_invoice": ["is", "not set"]}, fields=contractor_pay.LINE_FIELDS, order_by="approved_on asc",
             limit_page_length=0)
@@ -173,6 +176,21 @@ def create_bills(up_to=None, contractors=None):
             frappe.db.rollback(save_point="techy_payout")
             failed.append({"contractor": contractor, "error": str(error)})
     return {"bills": made, "failed": failed, "preview": preview(up_to)}
+
+
+def relink_amended(doc, method=None):
+    """A cancelled contractor bill was amended: the new draft pays the same lines, so mark them billed on it.
+    Without this the lines go back to Approved on the cancel and the next payout run pays them again."""
+    if not doc.get("amended_from"):
+        return
+    remarks = frappe.db.get_value("Purchase Invoice", doc.amended_from, "remarks") or ""
+    prefix = _("Techy contractor pay: {0}").format("")
+    line = next((l for l in remarks.splitlines() if l.startswith(prefix)), "")
+    names = [n.strip() for n in line[len(prefix):].split(",") if n.strip()]
+    for name in names:
+        row = frappe.db.get_value(LINE, name, ["status", "purchase_invoice"], as_dict=True, for_update=True)
+        if row and row.status == "Approved" and not row.purchase_invoice:
+            frappe.db.set_value(LINE, name, {"status": "Billed", "purchase_invoice": doc.name})
 
 
 def release_lines(doc, method=None):

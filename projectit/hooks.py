@@ -190,10 +190,12 @@ doc_events = {
         "on_cancel": "projectit.parts.on_material_request_cancel",
     },
     "Purchase Invoice": {
+        "after_insert": "projectit.payouts.relink_amended",
         "on_cancel": "projectit.payouts.release_lines",
         "on_trash": "projectit.payouts.release_lines",
     },
     "Sales Invoice": {
+        "after_insert": "projectit.billing.relink_amended",
         "on_cancel": "projectit.billing.release_jobs",
         "on_trash": "projectit.billing.release_jobs",
     },
@@ -208,6 +210,7 @@ doc_events = {
 }
 
 scheduler_events = {
+    "hourly": ["projectit.timer.stop_forgotten"],
     "monthly": ["projectit.monthly_report.send_all"],
     "daily": ["projectit.maintenance.generate_pm_work_orders", "projectit.contracts.generate_visits",
         "projectit.customer_notify.missing_logs", "projectit.plant.refresh_all", "projectit.site_visits.auto_close",
