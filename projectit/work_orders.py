@@ -7,7 +7,7 @@ from html import escape
 
 import frappe
 from frappe import _
-from frappe.utils import cint, get_datetime, getdate, now_datetime, nowdate
+from frappe.utils import cint, flt, get_datetime, getdate, now_datetime, nowdate
 
 from projectit import (billing, contractors, equipment as installed, failures, meters, ops, parts, permissions,
     procedures, ratings, service_report, sla, timer)
@@ -503,9 +503,66 @@ def _stamp_times(doc):
         doc.custom_review_requested = 0
 
 
+# Fields that set what is billed or paid, or record a manager's or customer's decision. Only managers change them
+# outside Techy's own screens (which check who may do what themselves).
+GUARDED_FIELDS = ("custom_work_order", "custom_customer", "custom_service_contract", "custom_labour_billing",
+    "custom_labour_mode", "custom_labour_hours", "custom_labour_rate", "custom_flat_fee", "custom_sales_invoice",
+    "custom_review_requested", "custom_sent_back", "custom_rating", "custom_rating_comment", "custom_rated_on",
+    "custom_rating_key", "custom_sla_contract", "custom_respond_by", "custom_fix_by", "custom_contractor",
+    "custom_contractor_state", "custom_contractor_purchases", "custom_started_at", "custom_completed_at")
+
+
+def _from_techy_screen():
+    """Whether this save comes from one of Techy's own endpoints, or from no web request at all (scheduler, jobs,
+    console). Desk saves and the REST API (/api/resource, frappe.client) are neither. Frappe runs form_dict.cmd ahead
+    of the URL path, so cmd decides when it is set."""
+    request = getattr(frappe.local, "request", None)
+    if not request:
+        return True
+    cmd = str((getattr(frappe.local, "form_dict", None) or {}).get("cmd") or "")
+    if cmd:
+        return cmd.startswith("projectit.")
+    path = str(getattr(request, "path", "") or "")
+    return path.startswith(("/api/method/projectit.", "/api/v2/method/projectit."))
+
+
+def _plain(field, value):
+    """A value to compare: a form sends dates as text and numbers as text or 0, the database returns objects."""
+    if value in (None, ""):
+        return None
+    if field.endswith(("_at", "_on", "_by")) and field != "custom_on_way_by":
+        return get_datetime(value).replace(microsecond=0)
+    if field in ("custom_labour_hours", "custom_labour_rate", "custom_flat_fee", "custom_rating", "custom_sent_back",
+            "custom_review_requested", "custom_work_order"):
+        return flt(value) or None
+    return str(value)
+
+
+def guard_task(doc):
+    """Technicians and contractors may edit their own Tasks in Desk or through the REST API. They must not change
+    what is billed or paid, ratings or approvals there, and only managers complete, reopen or cancel a work order
+    (completing one approves the contractor's pay and queues it for billing)."""
+    if doc.flags.ignore_permissions or frappe.session.user == "Administrator" or ops.manager():
+        return
+    if frappe.flags.in_install or frappe.flags.in_migrate or frappe.flags.in_patch or frappe.flags.in_import:
+        return
+    before = None if doc.is_new() else doc.get_doc_before_save()
+    work_order = cint(doc.get("custom_work_order")) or cint(before and before.get("custom_work_order"))
+    if work_order and doc.status != (before.status if before else "Open") and (
+            doc.status in ("Completed", "Cancelled") or (before and before.status in ("Completed", "Cancelled"))):
+        frappe.throw(_("A manager completes, reopens or cancels a work order. Send it for review when you are done."),
+            frappe.PermissionError)
+    if _from_techy_screen():
+        return
+    changed = [f for f in GUARDED_FIELDS if _plain(f, doc.get(f)) != _plain(f, before.get(f) if before else None)]
+    if changed:
+        frappe.throw(_("Only a manager can change these fields: {0}").format(", ".join(changed)), frappe.PermissionError)
+
+
 def validate_task(doc, method=None):
     """Block completing a work order with unanswered required procedure steps, or a PM work order whose
     maintenance task requires a certificate but has no file."""
+    guard_task(doc)
     _stamp_times(doc)
     sla.stamp(doc)
     if doc.status != "Completed" or not doc.has_value_changed("status"):
