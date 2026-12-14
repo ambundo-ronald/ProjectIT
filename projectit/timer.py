@@ -36,6 +36,17 @@ def _running(user=None, work_order=None):
     return frappe.get_all(DOCTYPE, filters=filters, fields=FIELDS, order_by="started_at asc")
 
 
+def _seconds(rows):
+    """Seconds in finished entries, from their times (hours are rounded to 0.01)."""
+    return int(sum(max(0, time_diff_in_seconds(r.ended_at, r.started_at)) for r in rows if r.ended_at))
+
+
+def earlier(work_order, user):
+    """My finished time on this job, in seconds: the job clock counts on from here."""
+    return _seconds(frappe.get_all(DOCTYPE, filters={"work_order": work_order, "user": user,
+        "ended_at": ["is", "set"]}, fields=["started_at", "ended_at"], limit_page_length=0))
+
+
 def logged_total(work_order):
     """Hours in the job's finished entries."""
     return round(flt(frappe.db.sql(f"""SELECT SUM(hours) FROM `tab{DOCTYPE}` WHERE work_order = %s
@@ -264,8 +275,12 @@ def summary(doc, can_write):
         row.elapsed = int(time_diff_in_seconds(now, row.started_at)) if not row.ended_at else None
         row.can_edit = not invoiced and (row.user == me or manager)
     total = round(sum(flt(r.hours) for r in rows if r.ended_at), 2)
+    mine = next((r for r in rows if not r.ended_at and r.user == me), None)
+    if mine:
+        # Hold and resume, or a switch to another job and back, starts a new entry; the clock carries on.
+        mine.earlier = earlier(doc.name, me)
     return {"entries": rows, "total": total, "running": [r for r in rows if not r.ended_at],
-        "mine": next((r for r in rows if not r.ended_at and r.user == me), None),
+        "mine": mine,
         "can_start": bool(can_write) and doc.status not in CLOSED and not invoiced,
         "can_add": bool(can_write) and not invoiced, "manager": manager,
         "labour_hours": flt(doc.get("custom_labour_hours"))}
@@ -277,5 +292,6 @@ def mine():
         return None
     for row in _running(user=frappe.session.user):
         return {"work_order": row.work_order, "subject": frappe.db.get_value("Task", row.work_order, "subject"),
-            "elapsed": int(time_diff_in_seconds(now_datetime(), row.started_at))}
+            "elapsed": int(time_diff_in_seconds(now_datetime(), row.started_at)),
+            "earlier": earlier(row.work_order, frappe.session.user)}
     return None
