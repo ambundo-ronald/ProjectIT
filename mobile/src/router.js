@@ -17,6 +17,8 @@ const routes = [
     component: () => import('@/pages/work/WorkLayout.vue'),
     children: [
       { path: '', name: 'WorkIT', component: () => import('@/pages/work/WorkToday.vue') },
+      { path: 'jobs', name: 'WorkJobs', component: () => import('@/pages/work/WorkJobs.vue') },
+      { path: 'jobs/:name', name: 'WorkJob', component: () => import('@/pages/ops/WorkOrderDetail.vue'), meta: { back: true, title: 'Job' } },
       { path: 'tasks', name: 'MyTasks', component: () => import('@/pages/Tasks.vue') },
       { path: 'history', name: 'WorkHistory', component: () => import('@/pages/work/WorkHistory.vue') },
     ],

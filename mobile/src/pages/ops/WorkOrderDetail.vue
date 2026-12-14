@@ -1,7 +1,7 @@
 <template>
   <section class="mx-auto max-w-6xl p-4 md:p-8" :class="actionBar ? 'pb-40 md:pb-8' : ''">
     <nav class="mb-4 hidden items-center gap-1.5 text-sm text-gray-500 md:flex" aria-label="Breadcrumb">
-      <router-link :to="{ name: cv ? 'ContractorJobs' : 'OpsWorkOrders' }" class="hover:text-gray-800">{{ cv ? 'Your jobs' : 'Work orders' }}</router-link>
+      <router-link :to="{ name: cv ? 'ContractorJobs' : inWork ? 'WorkJobs' : 'OpsWorkOrders' }" class="hover:text-gray-800">{{ cv ? 'Your jobs' : inWork ? 'My jobs' : 'Work orders' }}</router-link>
       <FeatherIcon name="chevron-right" class="h-4 w-4" />
       <span class="text-gray-800">#{{ route.params.name }}</span>
     </nav>
@@ -27,7 +27,7 @@
             <PriorityFlag :priority="wo.priority" />
             <PromiseBadge v-if="data.promise" :wo="wo" :contract="data.promise.contract_title" detail />
             <span v-if="wo.exp_end_date" class="inline-flex items-center gap-1 text-[13px]" :class="overdue ? 'font-semibold text-red-600' : 'text-gray-600'"><FeatherIcon name="calendar" class="h-3.5 w-3.5" />Due {{ formatDate(wo.exp_end_date) }}</span>
-            <template v-if="cv">
+            <template v-if="noLinks">
               <span v-if="data.asset" class="inline-flex items-center gap-1 text-[13px] text-gray-600"><FeatherIcon name="box" class="h-3.5 w-3.5" />{{ data.asset.asset_name }}</span>
               <span v-if="data.equipment" class="inline-flex items-center gap-1 text-[13px] text-gray-600"><FeatherIcon name="droplet" class="h-3.5 w-3.5" />{{ data.equipment.equipment_name }}</span>
             </template>
@@ -134,7 +134,7 @@
         <LabourCard v-if="data.billing?.customer" :billing="data.billing" :logged="data.timer?.total || 0" :work-order="wo.name" @updated="set" @error="warn" />
         <ServiceReportCard v-if="data.report" :report="data.report" :work-order="wo.name" @updated="set" @error="warn" />
         <RatingCard v-if="data.rating" :rating="data.rating" :work-order="wo.name" />
-        <InvestigationsCard v-if="!cv && ['Corrective', 'Inspection', 'Safety'].includes(wo.custom_work_category)" :key="wo.name" :work-order="wo.name" />
+        <InvestigationsCard v-if="!noLinks && ['Corrective', 'Inspection', 'Safety'].includes(wo.custom_work_category)" :key="wo.name" :work-order="wo.name" />
         <MetersCard v-if="data.meters?.length" :meters="data.meters" :work-order="wo.name" :can-record="data.can_write && !closed" @reload="load" />
 
         <!-- Quick checklist (child Tasks) -->
@@ -229,7 +229,7 @@
             </div>
             <div v-if="data.asset" class="flex justify-between gap-3">
               <dt class="text-gray-500">Asset</dt>
-              <dd class="min-w-0 truncate text-right"><span v-if="cv">{{ data.asset.asset_name }}</span><router-link v-else :to="{ name: 'OpsAsset', params: { name: data.asset.name } }" class="link">{{ data.asset.asset_name }}</router-link></dd>
+              <dd class="min-w-0 truncate text-right"><span v-if="noLinks">{{ data.asset.asset_name }}</span><router-link v-else :to="{ name: 'OpsAsset', params: { name: data.asset.name } }" class="link">{{ data.asset.asset_name }}</router-link></dd>
             </div>
             <div v-if="wo.custom_location" class="flex justify-between gap-3">
               <dt class="text-gray-500">Location</dt>
@@ -241,7 +241,7 @@
             </div>
             <div v-if="data.request && !cv" class="flex justify-between gap-3">
               <dt class="text-gray-500">Request</dt>
-              <dd class="min-w-0 truncate text-right"><router-link :to="{ name: 'OpsRequests', query: { open: data.request.name } }" class="link">{{ data.request.subject }}</router-link></dd>
+              <dd class="min-w-0 truncate text-right"><span v-if="inWork">{{ data.request.subject }}</span><router-link v-else :to="{ name: 'OpsRequests', query: { open: data.request.name } }" class="link">{{ data.request.subject }}</router-link></dd>
             </div>
             <div class="flex justify-between gap-3">
               <dt class="text-gray-500">Created</dt>
@@ -429,6 +429,9 @@ function timed(result) {
 }
 // A contractor's person: the job without our staff-only links and tools (projectit.work_orders._for_contractor).
 const cv = computed(() => !!data.value?.contractor_view || route.path.startsWith('/contractor'))
+// Opened from Techy Work (/workit): the technician may not have Techy Ops, so its screens are not linked.
+const inWork = computed(() => route.path.startsWith('/workit'))
+const noLinks = computed(() => cv.value || inWork.value)
 const warn = (title) => toast({ title, icon: 'alert-circle', iconClasses: 'text-red-600', position: 'top-center' })
 
 // Answers save one at a time, in order, and show instantly while saving.

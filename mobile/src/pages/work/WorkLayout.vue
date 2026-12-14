@@ -11,6 +11,7 @@ onMounted(() => setTimeout(prefetch, 2000))
 
 const tabs = [
   { name: 'WorkIT', label: 'Today', icon: 'sun' },
+  { name: 'WorkJobs', label: 'Jobs', icon: 'tool' },
   { name: 'MyTasks', label: 'Tasks', icon: 'check-square' },
   { name: 'WorkHistory', label: 'History', icon: 'clock' },
 ]
