@@ -1,5 +1,10 @@
 """Authenticated field-work punches. HRMS owns attendance calculation.
 
+Forgotten check-outs (`close_forgotten`, every 15 minutes): anyone still checked in at Work Time Settings' latest
+check-out time gets one reminder. Anyone still checked in at its automatic check-out time is checked out by the
+system, with their time recorded until the latest check-out time; that punch carries device_id SYSTEM_DEVICE and the
+timesheet a note that says so.
+
 Each POST is one Frappe transaction: timesheet, photo and punch succeed together.
 Employee row locks serialize Techy App retries and simultaneous phone requests.
 No attendance status, shift or employee ID is accepted from the client.
@@ -14,6 +19,7 @@ import binascii
 import io
 from html import escape
 import math
+from datetime import datetime, timedelta
 
 import frappe
 from frappe import _
@@ -24,6 +30,10 @@ from projectit.work_time import split_work_time
 
 OFFLINE_HOURS = 24
 OFFLINE_DEVICE = "Techy App (offline)"
+SYSTEM_DEVICE = "Techy App (system)"
+DEFAULT_LATEST = "21:00:00"
+DEFAULT_AUTO = "00:00:00"
+REMINDER = "You are still checked in. Please check out in Techy Work."
 
 
 def _employee(lock=False):
@@ -137,9 +147,10 @@ def _punch(employee, timesheet, log_type, timestamp, latitude, longitude, device
         "doctype": "Employee Checkin", "employee": employee, "device_id": device_id,
         "custom_timesheet": timesheet, "log_type": log_type, "time": timestamp,
         "latitude": latitude, "longitude": longitude, "skip_auto_attendance": 0,
-        # HRMS fills this only when HR Settings geolocation tracking is on; set it so Desk always shows the pin.
-        "geolocation": _geolocation(latitude, longitude),
     })
+    if latitude is not None and longitude is not None:
+        # HRMS fills this only when HR Settings geolocation tracking is on; set it so Desk always shows the pin.
+        log.geolocation = _geolocation(latitude, longitude)
     # Use normal permissions and HRMS validation (shift lookup and geofencing included).
     log.insert()
     return log
@@ -217,17 +228,34 @@ def check_out(timesheet, latitude, longitude, photo, filename=None, at=None):
         return _summary(doc)  # Retry after a lost success response.
     if doc.docstatus != 0 or any(p.log_type == "OUT" for p in punches):
         frappe.throw(_("This timesheet is not an open Techy App check-in."))
+    start = _single_start(punches)
+    timestamp, offline = _when(at, start)
+    settings = frappe.get_single("Work Time Settings")
+    if not _settings_ready(settings):
+        frappe.throw(_("Ask your manager to configure all Work Time Settings before checkout."))
+    _finish(doc, employee.name, start, timestamp, settings, _stamp("Check out", timestamp, offline), latitude,
+        longitude, OFFLINE_DEVICE if offline else None)
+    _photo(photo, filename, doc.name)
+    return _summary(doc)
+
+
+def _single_start(punches):
     starts = [get_datetime(p.time) for p in punches if p.log_type == "IN"]
     if len(starts) != 1:
         frappe.throw(_("A single linked IN log is required. Ask your manager to reconcile this timesheet."))
-    timestamp, offline = _when(at, starts[0])
-    settings = frappe.get_single("Work Time Settings")
-    if not all(settings.get(field) is not None and settings.get(field) != "" for field in (
+    return starts[0]
+
+
+def _settings_ready(settings):
+    return all(settings.get(field) is not None and settings.get(field) != "" for field in (
         "start_time", "end_time", "regular_time_activity_type", "over_time_activity_type",
-    )):
-        frappe.throw(_("Ask your manager to configure all Work Time Settings before checkout."))
+    ))
+
+
+def _finish(doc, employee, start, timestamp, settings, note, latitude, longitude, device_id=None):
+    """Split the open check-in into regular and overtime rows, submit it and record the OUT punch."""
     try:
-        segments = split_work_time(starts[0], timestamp, get_time(settings.start_time), get_time(settings.end_time))
+        segments = split_work_time(start, timestamp, get_time(settings.start_time), get_time(settings.end_time))
     except ValueError as error:
         frappe.throw(_(str(error)))
     task_names = {row.get("task") for row in doc.time_logs}
@@ -235,19 +263,90 @@ def check_out(timesheet, latitude, longitude, photo, filename=None, at=None):
         frappe.throw(_("This timesheet contains multiple tasks. Ask your manager to review it before checkout."))
     task_name = next(iter(task_names), None)
     doc.set("time_logs", [])
-    for start, end, regular in segments:
+    for begin, end, regular in segments:
         doc.append("time_logs", {
-            "from_time": start, "to_time": end, "project": doc.parent_project, "task": task_name,
+            "from_time": begin, "to_time": end, "project": doc.parent_project, "task": task_name,
             "activity_type": settings.regular_time_activity_type if regular else settings.over_time_activity_type,
         })
-    doc.note = (doc.note or "") + _stamp("Check out", timestamp, offline)
-    # Their own open check-in (checked above): field staff submit it here without a general right to submit
-    # timesheets in ERPNext.
+    doc.note = (doc.note or "") + note
+    # An open check-in checked by the caller: field staff (or the scheduler) submit it here without a general
+    # right to submit timesheets in ERPNext.
     doc.flags.ignore_permissions = True
     doc.submit()
-    _punch(employee.name, doc.name, "OUT", timestamp, latitude, longitude, *([OFFLINE_DEVICE] if offline else []))
-    _photo(photo, filename, doc.name)
-    return _summary(doc)
+    _punch(employee, doc.name, "OUT", timestamp, latitude, longitude, device_id)
+
+
+def _limits(start, latest, auto):
+    """(when a reminder is due, when the system checks out) for a check-in made at `start`."""
+    cutoff = max(datetime.combine(start.date(), latest), start)
+    deadline = datetime.combine(cutoff.date(), auto)
+    if deadline <= cutoff:
+        deadline += timedelta(days=1)
+    return cutoff, deadline
+
+
+def close_forgotten():
+    """Scheduler (every 15 minutes): remind anyone still checked in at the latest check-out time, and check out,
+    as the system, anyone still checked in at the automatic check-out time."""
+    settings = frappe.get_single("Work Time Settings")
+    latest = get_time(settings.get("latest_check_out_time") or DEFAULT_LATEST)
+    auto = get_time(settings.get("auto_check_out_time") or DEFAULT_AUTO)
+    now = now_datetime().replace(microsecond=0)
+    rows = frappe.db.sql("""
+        SELECT t.name, t.employee, MIN(c.time) AS start, COUNT(*) AS ins
+        FROM `tabTimesheet` t
+        INNER JOIN `tabEmployee Checkin` c
+            ON c.custom_timesheet = t.name AND c.employee = t.employee AND c.log_type = 'IN'
+        WHERE t.docstatus = 0 AND NOT EXISTS (
+            SELECT 1 FROM `tabEmployee Checkin` o WHERE o.custom_timesheet = t.name AND o.log_type = 'OUT')
+        GROUP BY t.name, t.employee
+    """, as_dict=True)
+    for row in rows:
+        start = get_datetime(row.start)
+        cutoff, deadline = _limits(start, latest, auto)
+        if row.ins != 1 or now < cutoff:
+            continue
+        user = frappe.db.get_value("Employee", row.employee, "user_id")
+        try:
+            if now >= deadline:
+                if not _settings_ready(settings):
+                    continue
+                end = cutoff if cutoff > start else deadline
+                _system_check_out(row.name, row.employee, end, now, settings)
+                _tell(user, row.name, _("You were checked out by the system at {0}. Your time was recorded until {1}.")
+                    .format(_clock(now), _clock(end)))
+            elif user and not frappe.db.exists("Notification Log", {"for_user": user, "document_type": "Timesheet",
+                    "document_name": row.name, "subject": REMINDER}):
+                _tell(user, row.name, REMINDER)
+        except Exception:
+            frappe.db.rollback()
+            frappe.log_error(title=f"Techy check-out for {row.name}")
+        else:
+            frappe.db.commit()
+
+
+def _system_check_out(timesheet, employee, end, now, settings):
+    frappe.db.get_value("Employee", employee, "name", for_update=True)
+    doc = frappe.get_doc("Timesheet", timesheet, for_update=True)
+    punches = frappe.db.sql("""SELECT name, log_type, time FROM `tabEmployee Checkin`
+        WHERE custom_timesheet = %(timesheet)s AND employee = %(employee)s FOR UPDATE""",
+        {"timesheet": timesheet, "employee": employee}, as_dict=True)
+    if doc.docstatus != 0 or any(p.log_type == "OUT" for p in punches):
+        return  # checked out since the list was read
+    start = _single_start(punches)
+    note = "<p>{0}</p>".format(escape(_("Checked out by the system at {0}, because no check-out was made. Time recorded "
+        "until {1}.").format(now, end)))
+    _finish(doc, employee, start, end, settings, note, None, None, SYSTEM_DEVICE)
+
+
+def _clock(when):
+    return frappe.utils.format_datetime(when, "h:mm a")
+
+
+def _tell(user, timesheet, subject):
+    if user:
+        frappe.get_doc({"doctype": "Notification Log", "for_user": user, "type": "Alert",
+            "document_type": "Timesheet", "document_name": timesheet, "subject": subject}).insert(ignore_permissions=True)
 
 
 @frappe.whitelist()

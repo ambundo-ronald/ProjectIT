@@ -130,7 +130,8 @@ def _route(row, customer=False):
     return {"Task": f"/techy-app/ops/work-orders/{name}", "Techy Channel": f"/techy-app/ops/chat/{name}",
         "Issue": "/techy-app/ops/requests", "Techy Investigation": f"/techy-app/ops/investigations/{name}",
         "Techy Equipment": f"/techy-app/ops/equipment/{name}", "Techy Service Contract": f"/techy-app/ops/contracts/{name}",
-        "Techy Meter": "/techy-app/ops/equipment"}.get(row.document_type, "/techy-app/home")
+        "Techy Meter": "/techy-app/ops/equipment",
+        "Timesheet": "/techy-app/workit"}.get(row.document_type, "/techy-app/home")
 
 
 @frappe.whitelist()
