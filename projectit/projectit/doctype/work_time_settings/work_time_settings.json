@@ -10,6 +10,10 @@
   "column_break_redh",
   "end_time",
   "over_time_activity_type",
+  "check_out_section",
+  "latest_check_out_time",
+  "column_break_chko",
+  "auto_check_out_time",
   "offline_section",
   "allow_offline_punches"
  ],
@@ -38,7 +42,31 @@
    "fieldname": "over_time_activity_type",
    "fieldtype": "Link",
    "label": "Over Time Activity Type",
-   "options": "Activity Type"
+   "options": "Activity Type",
+   "description": "Leave empty if you don't pay overtime: time after the end time is then recorded with the regular time activity type."
+  },
+  {
+   "fieldname": "check_out_section",
+   "fieldtype": "Section Break",
+   "label": "Forgotten check-outs"
+  },
+  {
+   "fieldname": "latest_check_out_time",
+   "fieldtype": "Time",
+   "label": "Latest check-out time",
+   "default": "21:00:00",
+   "description": "Anyone still checked in at this time gets a reminder to check out. Time after it is not counted for an automatic check-out."
+  },
+  {
+   "fieldname": "column_break_chko",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "auto_check_out_time",
+   "fieldtype": "Time",
+   "label": "Automatic check-out time",
+   "default": "00:00:00",
+   "description": "Anyone still checked in at this time is checked out by the system, with their time recorded until the latest check-out time."
   },
   {
    "fieldname": "offline_section",
@@ -57,7 +85,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-11 18:00:00.000000",
+ "modified": "2026-12-14 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Projectit",
  "name": "Work Time Settings",

@@ -76,6 +76,8 @@ def history(start=0, page_length=None):
     tasks = dict(frappe.get_all("Task", filters={"name": ["in", list({l.task for l in logs if l.task}) or [""]]},
         fields=["name", "subject"], as_list=True))
     overtime = frappe.db.get_single_value("Work Time Settings", "over_time_activity_type")
+    if overtime == frappe.db.get_single_value("Work Time Settings", "regular_time_activity_type"):
+        overtime = None  # Extended hours recorded as regular time are not overtime.
     for sheet in sheets:
         sheet.project_name = projects.get(sheet.parent_project, sheet.parent_project)
         sheet.logs = [l for l in logs if l.parent == sheet.name]

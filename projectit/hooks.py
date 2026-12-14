@@ -217,7 +217,7 @@ scheduler_events = {
         "projectit.customer_notify.missing_logs", "projectit.plant.refresh_all", "projectit.site_visits.auto_close",
         "projectit.replay.clear_old"],
     "cron": {"* * * * *": ["projectit.reminders.send_due"], "*/10 * * * *": ["projectit.sla.check_due"],
-        "*/15 * * * *": ["projectit.customer_notify.remind_logs"]},
+        "*/15 * * * *": ["projectit.customer_notify.remind_logs", "projectit.attendance.close_forgotten"]},
 }
 
 # Scheduled Tasks
