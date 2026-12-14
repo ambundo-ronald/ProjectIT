@@ -1,10 +1,11 @@
 <!--
   Project Summary: the Project form's Overview tab (ERPNext islands/src/project_overview, GPL-3.0),
-  laid out for every project at once, with the tracker sheet's columns and Techy's field work.
+  laid out for every project at once, with the tracker sheet's columns and Techy's field work; and
+  its Costing tab (islands/src/project_costing), the same way.
 -->
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from "vue";
-import { Button, Select, useCall } from "frappe-ui";
+import { Button, Select, TabButtons, useCall } from "frappe-ui";
 import { ChartCard, ChartContainer } from "frappe-ui/charts";
 import { useHost } from "@framework/ui/island";
 
@@ -17,12 +18,13 @@ import ProjectsTable from "./components/ProjectsTable.vue";
 import StatCards from "./components/StatCards.vue";
 import TaskDonut from "./components/TaskDonut.vue";
 import TechyCard from "./components/TechyCard.vue";
+import CostingTab from "./costing/CostingTab.vue";
 import { createFormat, provideFormat } from "./format.js";
 import { createActions, provideActions } from "./host.js";
 
 const SUMMARY = "/api/v2/method/projectit.project_summary.get_project_summary";
 
-defineProps({
+const props = defineProps({
 	route: { type: Array, default: () => [] },
 	query: { type: Object, default: () => ({}) },
 });
@@ -41,8 +43,17 @@ const params = () =>
 
 // a GET, as desk keeps its CSRF token where frappe-ui does not read it, and a read needs none
 const call = useCall({ url: SUMMARY, method: "GET", immediate: false, params });
-const reload = () => call.reload();
-watch(filters, reload);
+watch(filters, () => call.reload());
+
+// Overview, or Costing for every project; a link can open Costing with ?tab=costing
+const TABS = [
+	{ value: "overview", label: __("Overview") },
+	{ value: "costing", label: __("Costing") },
+];
+const tab = ref(props.query?.tab === "costing" ? "costing" : "overview");
+const costing = ref(null);
+const costing_as_of = ref(null);
+const reload = () => (tab.value === "costing" ? costing.value?.reload() : call.reload());
 
 const data = computed(() => call.data || null);
 const failed = computed(() => Boolean(call.error || data.value?.errors?.summary));
@@ -68,9 +79,10 @@ const type_options = computed(() => [
 	...options.value.project_types.map((type) => ({ label: type, value: type })),
 ]);
 
-const as_of = computed(() =>
-	data.value?.as_of ? __("Live as of {0}", [moment(data.value.as_of).format("HH:mm")]) : ""
-);
+const as_of = computed(() => {
+	const value = tab.value === "costing" ? costing_as_of.value : data.value?.as_of;
+	return value ? __("Live as of {0}", [moment(value).format("HH:mm")]) : "";
+});
 const has_chart = computed(() => {
 	const chart = data.value?.planned_vs_completed;
 	return !chart || chart.points.length > 0;
@@ -96,13 +108,14 @@ onMounted(() => {
 			onClick: () => actions.open_report(report_filters.value),
 		},
 	]);
-	reload();
+	call.reload();
 });
 </script>
 
 <template>
 	<div class="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 pb-8 pt-4" :aria-busy="loading">
 		<div class="flex flex-wrap items-center gap-2">
+			<TabButtons v-model="tab" :options="TABS" size="sm" />
 			<Select v-model="filters.status" size="sm" class="w-40" :options="status_options" />
 			<Select
 				v-if="options.companies.length > 1"
@@ -124,12 +137,19 @@ onMounted(() => {
 				variant="ghost"
 				icon="lucide-refresh-cw"
 				:aria-label="__('Refresh')"
-				:loading="call.loading"
+				:loading="tab === 'overview' && call.loading"
 				@click="reload"
 			/>
 		</div>
 
-		<template v-if="loading || failed">
+		<CostingTab
+			v-if="tab === 'costing'"
+			ref="costing"
+			:filters="filters"
+			@loaded="costing_as_of = $event"
+		/>
+
+		<template v-else-if="loading || failed">
 			<StatCards :data="null" :loading="loading" />
 			<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4">
 				<ChartCard v-for="title in PLACEHOLDERS" :key="title" class="h-[220px]">
