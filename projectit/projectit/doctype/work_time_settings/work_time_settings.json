@@ -42,7 +42,8 @@
    "fieldname": "over_time_activity_type",
    "fieldtype": "Link",
    "label": "Over Time Activity Type",
-   "options": "Activity Type"
+   "options": "Activity Type",
+   "description": "Leave empty if you don't pay overtime: time after the end time is then recorded with the regular time activity type."
   },
   {
    "fieldname": "check_out_section",

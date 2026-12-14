@@ -248,7 +248,7 @@ def _single_start(punches):
 
 def _settings_ready(settings):
     return all(settings.get(field) is not None and settings.get(field) != "" for field in (
-        "start_time", "end_time", "regular_time_activity_type", "over_time_activity_type",
+        "start_time", "end_time", "regular_time_activity_type",
     ))
 
 
@@ -262,11 +262,13 @@ def _finish(doc, employee, start, timestamp, settings, note, latitude, longitude
     if len(task_names) > 1:
         frappe.throw(_("This timesheet contains multiple tasks. Ask your manager to review it before checkout."))
     task_name = next(iter(task_names), None)
+    # No overtime activity type: time after the end of the day is extended work, recorded as regular time.
+    overtime = settings.over_time_activity_type or settings.regular_time_activity_type
     doc.set("time_logs", [])
     for begin, end, regular in segments:
         doc.append("time_logs", {
             "from_time": begin, "to_time": end, "project": doc.parent_project, "task": task_name,
-            "activity_type": settings.regular_time_activity_type if regular else settings.over_time_activity_type,
+            "activity_type": settings.regular_time_activity_type if regular else overtime,
         })
     doc.note = (doc.note or "") + note
     # An open check-in checked by the caller: field staff (or the scheduler) submit it here without a general
