@@ -95,6 +95,9 @@ def list_tasks(project=None, start=0, mine=1, page_length=None, status=None):
             filters["project"] = ["in", projects or [""]]
     if cint(mine) or not _manager():
         filters["name"] = ["in", _assigned_names() or [""]]
+    if not _manager() and frappe.get_meta("Task").has_field("custom_work_order"):
+        # Field staff open their work orders from Techy Work's Jobs (or Techy Ops), whose rules they follow.
+        filters["custom_work_order"] = 0
     project_tasks(filters)
     start = max(0, cint(start))
     size = cint(page_length) if cint(page_length) in (25, 50, 100) else 50

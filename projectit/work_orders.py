@@ -387,10 +387,12 @@ def _assign(doc, users):
 
 
 def _team():
-    """Active staff who use Techy Ops: the people a technician may add to their job."""
+    """Active staff who use Techy Ops or Techy Work (which lists their jobs): the people a technician may add to
+    their job."""
     from projectit import api
     users = frappe.get_all("User", filters={"enabled": 1, "user_type": "System User"}, pluck="name")
-    return {u for u in users if u not in ("Administrator", "Guest") and api.has_app("Ops", u)}
+    return {u for u in users if u not in ("Administrator", "Guest")
+        and (api.has_app("Ops", u) or api.has_app("WorkIT", u))}
 
 
 @frappe.whitelist(methods=["POST"])

@@ -23,7 +23,7 @@ import { mapLink } from '@/data/equipment'
 import ContractTerms from './ContractTerms.vue'
 
 const props = defineProps({ equipment: { type: Object, required: true } })
-// In the contractor app (/contractor) the staff screens behind these links are closed.
-const contractorView = typeof window !== 'undefined' && /\/contractor(\/|$)/.test(window.location.pathname)
+// In the contractor app (/contractor) and Techy Work (/workit) the Ops screens behind these links may be closed.
+const contractorView = typeof window !== 'undefined' && /\/(contractor|workit)(\/|$)/.test(window.location.pathname)
 const phone = computed(() => props.equipment.contact?.phone || props.equipment.address?.phone || '')
 </script>
