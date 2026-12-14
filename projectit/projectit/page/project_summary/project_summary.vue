@@ -113,108 +113,111 @@ onMounted(() => {
 </script>
 
 <template>
-	<div class="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 pb-8 pt-4" :aria-busy="loading">
-		<div class="flex flex-wrap items-center gap-2">
-			<TabButtons v-model="tab" :options="TABS" size="sm" />
-			<Select v-model="filters.status" size="sm" class="w-40" :options="status_options" />
-			<Select
-				v-if="options.companies.length > 1"
-				v-model="filters.company"
-				size="sm"
-				class="w-48"
-				:options="company_options"
-			/>
-			<Select
-				v-if="options.project_types.length"
-				v-model="filters.project_type"
-				size="sm"
-				class="w-44"
-				:options="type_options"
-			/>
-			<span class="ms-auto text-sm text-ink-gray-5">{{ as_of }}</span>
-			<Button
-				size="sm"
-				variant="ghost"
-				icon="lucide-refresh-cw"
-				:aria-label="__('Refresh')"
-				:loading="tab === 'overview' && call.loading"
-				@click="reload"
-			/>
-		</div>
-
-		<CostingTab
-			v-if="tab === 'costing'"
-			ref="costing"
-			:filters="filters"
-			@loaded="costing_as_of = $event"
-		/>
-
-		<template v-else-if="loading || failed">
-			<StatCards :data="null" :loading="loading" />
-			<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4">
-				<ChartCard v-for="title in PLACEHOLDERS" :key="title" class="h-[220px]">
-					<ChartContainer
-						:title="title"
-						:loading="loading"
-						:error="loading ? null : __('Could not load projects')"
-					>
-						<template #error>
-							<span class="text-sm-medium text-ink-red-7">{{ __("Could not load projects") }}</span>
-						</template>
-					</ChartContainer>
-				</ChartCard>
+	<!-- A page island fills a fixed-height box, so the page scrolls itself, as desk's own page islands do. -->
+	<div class="h-full overflow-y-auto">
+		<div class="mx-auto flex w-full max-w-6xl flex-col gap-5 px-5 pb-8 pt-4" :aria-busy="loading">
+			<div class="flex flex-wrap items-center gap-2">
+				<TabButtons v-model="tab" :options="TABS" size="sm" />
+				<Select v-model="filters.status" size="sm" class="w-40" :options="status_options" />
+				<Select
+					v-if="options.companies.length > 1"
+					v-model="filters.company"
+					size="sm"
+					class="w-48"
+					:options="company_options"
+				/>
+				<Select
+					v-if="options.project_types.length"
+					v-model="filters.project_type"
+					size="sm"
+					class="w-44"
+					:options="type_options"
+				/>
+				<span class="ms-auto text-sm text-ink-gray-5">{{ as_of }}</span>
+				<Button
+					size="sm"
+					variant="ghost"
+					icon="lucide-refresh-cw"
+					:aria-label="__('Refresh')"
+					:loading="tab === 'overview' && call.loading"
+					@click="reload"
+				/>
 			</div>
-			<div v-if="failed" class="flex items-center gap-3 text-sm text-ink-gray-6">
-				<span>{{ __("Could not load the summary.") }}</span>
-				<Button size="sm" :label="__('Retry')" @click="reload" />
-			</div>
-		</template>
 
-		<EmptyState
-			v-else-if="!data.summary.has_projects"
-			icon="lucide-folder-kanban"
-			:title="__('No projects match')"
-			:description="__('Change the filters above, or open the Project list to add one.')"
-			:actions="[{ label: __('View Projects'), onClick: () => actions.open_list('Project') }]"
-		/>
+			<CostingTab
+				v-if="tab === 'costing'"
+				ref="costing"
+				:filters="filters"
+				@loaded="costing_as_of = $event"
+			/>
 
-		<template v-else>
-			<StatCards :data="data" />
-
-			<template v-if="data.summary.has_tasks">
-				<div
-					v-if="has_chart"
-					class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4"
-				>
-					<ProgressChart :chart="data.planned_vs_completed" />
-					<TaskDonut :breakdown="data.tasks_by_status" />
-				</div>
-				<AttentionList :list="data.needs_attention" />
+			<template v-else-if="loading || failed">
+				<StatCards :data="null" :loading="loading" />
 				<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4">
-					<TaskDonut v-if="!has_chart" :breakdown="data.tasks_by_status" />
-					<PeopleCard :workload="data.workload" />
+					<ChartCard v-for="title in PLACEHOLDERS" :key="title" class="h-[220px]">
+						<ChartContainer
+							:title="title"
+							:loading="loading"
+							:error="loading ? null : __('Could not load projects')"
+						>
+							<template #error>
+								<span class="text-sm-medium text-ink-red-7">{{ __("Could not load projects") }}</span>
+							</template>
+						</ChartContainer>
+					</ChartCard>
+				</div>
+				<div v-if="failed" class="flex items-center gap-3 text-sm text-ink-gray-6">
+					<span>{{ __("Could not load the summary.") }}</span>
+					<Button size="sm" :label="__('Retry')" @click="reload" />
+				</div>
+			</template>
+
+			<EmptyState
+				v-else-if="!data.summary.has_projects"
+				icon="lucide-folder-kanban"
+				:title="__('No projects match')"
+				:description="__('Change the filters above, or open the Project list to add one.')"
+				:actions="[{ label: __('View Projects'), onClick: () => actions.open_list('Project') }]"
+			/>
+
+			<template v-else>
+				<StatCards :data="data" />
+
+				<template v-if="data.summary.has_tasks">
+					<div
+						v-if="has_chart"
+						class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4"
+					>
+						<ProgressChart :chart="data.planned_vs_completed" />
+						<TaskDonut :breakdown="data.tasks_by_status" />
+					</div>
+					<AttentionList :list="data.needs_attention" />
+					<div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4">
+						<TaskDonut v-if="!has_chart" :breakdown="data.tasks_by_status" />
+						<PeopleCard :workload="data.workload" />
+						<ProfitabilityCard
+							v-if="show_profitability"
+							:profitability="data.profitability"
+							:filters="report_filters"
+						/>
+					</div>
+				</template>
+				<template v-else>
 					<ProfitabilityCard
 						v-if="show_profitability"
 						:profitability="data.profitability"
 						:filters="report_filters"
 					/>
-				</div>
-			</template>
-			<template v-else>
-				<ProfitabilityCard
-					v-if="show_profitability"
-					:profitability="data.profitability"
+				</template>
+
+				<TechyCard v-if="data.techy" :techy="data.techy" :projects="data.summary.projects || []" />
+
+				<ProjectsTable
+					:rows="data.project_table"
+					:currency="data.profitability?.currency"
 					:filters="report_filters"
 				/>
 			</template>
-
-			<TechyCard v-if="data.techy" :techy="data.techy" :projects="data.summary.projects || []" />
-
-			<ProjectsTable
-				:rows="data.project_table"
-				:currency="data.profitability?.currency"
-				:filters="report_filters"
-			/>
-		</template>
+		</div>
 	</div>
 </template>
