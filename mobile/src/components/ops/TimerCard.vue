@@ -9,7 +9,8 @@
       <div v-if="t.mine" class="flex items-center justify-between gap-3 rounded-xl bg-amber-50 px-4 py-3">
         <div>
           <p class="flex items-center gap-2 text-xs font-medium text-amber-800"><span class="h-2 w-2 animate-pulse rounded-full bg-amber-500" />Your timer is running</p>
-          <p class="mt-0.5 text-[26px] font-semibold tabular-nums tracking-tight text-gray-900" role="timer" aria-label="Time on this job">{{ clock(running(t.mine)) }}</p>
+          <p class="mt-0.5 text-[26px] font-semibold tabular-nums tracking-tight text-gray-900" role="timer" aria-label="Your time on this job">{{ clock(running(t.mine) + (t.mine.earlier || 0)) }}</p>
+          <p v-if="t.mine.earlier" class="text-xs text-amber-800">Your time on this job, with {{ clock(running(t.mine)) }} since you last started</p>
         </div>
         <button class="btn btn-danger btn-lg" :disabled="busy" @click="call('projectit.timer.stop', { work_order: workOrder })"><FeatherIcon name="square" class="h-4 w-4" />Stop</button>
       </div>
