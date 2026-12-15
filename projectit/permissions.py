@@ -126,14 +126,31 @@ def allocated_projects(user=None):
     return {r[0] for r in frappe.db.sql(ALLOCATED.format(user="%s"), (user,))}
 
 
+# A project holds one of the user's jobs: a task they created or are assigned to.
+JOB_IN_PROJECT = """select 1 from `tabTask` t where t.project = %s and (t.owner = %s or exists (
+    select 1 from `tabToDo` td where td.reference_type = 'Task' and td.reference_name = t.name
+    and td.allocated_to = %s and td.status != 'Cancelled')) limit 1"""
+
+
+def has_job_in(project, user=None):
+    user = user or frappe.session.user
+    return bool(project) and bool(frappe.db.sql(JOB_IN_PROJECT, (project, user, user)))
+
+
 def project_permission(doc, ptype=None, user=None, debug=False):
-    """has_permission hook for Project: field staff read only the projects they are allocated to."""
+    """has_permission hook for Project: field staff read only the projects they are allocated to.
+
+    "select" (picking the project in a link) is also allowed on the project of a job that is theirs. ERPNext asks for it
+    whenever a task's status, progress or weight changes (Task.validate_project_access), so without it a technician
+    could not start, hold or finish their own job, and saw only "Not permitted"."""
     user = user or frappe.session.user
     if not limited(user, "Project"):
         return True
     from projectit import contractors
     if contractors.is_contractor(user):
-        return ptype in ("read", "print") and doc.name in contractors.projects_for(user)
+        return ptype in ("read", "print", "select") and doc.name in contractors.projects_for(user)
+    if ptype == "select":
+        return doc.name in allocated_projects(user) or has_job_in(doc.name, user)
     return ptype in ("read", "print") and doc.name in allocated_projects(user)
 
 

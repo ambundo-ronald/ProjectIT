@@ -83,6 +83,22 @@ class ProjectPermissionTests(OpsTestCase):
         self.assertFalse(self.perm.project_permission(Dict(name="PROJ-1"), "write"))
         self.assertIn("e.user_id = 'tech@example.com'", self.perm.project_query("tech@example.com"))
 
+    def test_field_staff_can_pick_the_project_of_their_own_job(self):
+        # ERPNext checks "select" on the project when a task's status changes (starting or holding a job).
+        self.frappe.get_roles.return_value = ["Employee", "Maintenance User"]
+        jobs = {("PROJ-3", "tech@example.com")}
+        def sql(query, values=None, *args, **kwargs):
+            if "tabToDo" in query:
+                return [(1,)] if (values[0], values[1]) in jobs else []
+            return [("PROJ-1",)]
+        self.frappe.db.sql = MagicMock(side_effect=sql)
+        self.assertTrue(self.perm.project_permission(Dict(name="PROJ-3"), "select", "tech@example.com"))
+        self.assertTrue(self.perm.project_permission(Dict(name="PROJ-1"), "select", "tech@example.com"))
+        self.assertFalse(self.perm.project_permission(Dict(name="PROJ-4"), "select", "tech@example.com"))
+        # Picking is all it gives: the project itself stays unreadable and unchangeable.
+        self.assertFalse(self.perm.project_permission(Dict(name="PROJ-3"), "read", "tech@example.com"))
+        self.assertFalse(self.perm.project_permission(Dict(name="PROJ-3"), "write", "tech@example.com"))
+
     def test_project_staff_keep_erpnext_access(self):
         self.frappe.get_roles.return_value = ["Projects User"]
         self.assertTrue(self.perm.project_permission(Dict(name="PROJ-2"), "write"))
