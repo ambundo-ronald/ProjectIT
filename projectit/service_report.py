@@ -188,6 +188,11 @@ def context(name, trusted=False):
         elif kind != "Photo" and kind != "Signature":
             steps.append({"heading": kind == "Heading", "label": step["label"], "answer": _answer(step),
                 "failed": bool(step.get("failed"))})
+    if not signature and doc.get("custom_signature"):
+        # The customer's sign-off on the job (projectit.work_orders.sign_off).
+        signature = {"image": _image(doc.custom_signature, 600),
+            "label": _("Signed by {0}").format(doc.get("custom_signed_by") or _("the customer")),
+            "by": doc.get("custom_signed_by"), "on": doc.get("custom_signed_at")}
     seen = {p["url"] for p in photos}
     for f in wo.get("files") or []:
         if f.file_url not in seen:  # checklist photos are also attached to the job

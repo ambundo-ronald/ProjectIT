@@ -189,6 +189,14 @@ def missing_required(work_order):
         AND IFNULL(value, '') = ''""", (name,))[0][0]
 
 
+def signed(work_order):
+    """Whether the job's procedure has a signature step that was signed."""
+    name = _run_name(work_order)
+    return bool(name and frappe.db.sql("""SELECT 1 FROM `tabTechy Procedure Response` WHERE parent = %s
+        AND parenttype = 'Techy Procedure Run' AND field_type = 'Signature' AND IFNULL(value, '') != '' LIMIT 1""",
+        (name,)))
+
+
 def _has_answers(run):
     return bool(frappe.db.sql("""SELECT 1 FROM `tabTechy Procedure Response` WHERE parent = %s
         AND parenttype = 'Techy Procedure Run' AND IFNULL(value, '') != '' LIMIT 1""", (run,)))

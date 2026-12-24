@@ -47,6 +47,9 @@
         </div>
         <h1 class="mt-2 text-[20px] font-semibold leading-snug tracking-tight">{{ detail.task.subject }}</h1>
         <div class="mt-2 flex items-center gap-3"><StatusPill :status="detail.task.status" /><PriorityFlag :priority="detail.task.priority" /></div>
+        <p v-if="detail.task.status === 'Pending Review' && detail.task.hold_reason" class="mt-3 flex items-start gap-2 rounded-lg bg-violet-50 px-3 py-2.5 text-sm text-violet-800" role="status">
+          <FeatherIcon name="pause-circle" class="mt-0.5 h-4 w-4 shrink-0" /><span><span class="font-semibold">On hold:</span> {{ detail.task.hold_reason }}</span>
+        </p>
         <p v-if="detail.description" class="mt-4 whitespace-pre-wrap text-[15px] leading-relaxed text-gray-700">{{ detail.description }}</p>
 
         <div v-if="detail.workflow" class="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">This task uses an approval workflow. <a :href="deskLink(detail.task.name)" target="_blank" rel="noopener" class="font-medium underline">Open in ERPNext</a> to change its status.</div>
@@ -146,6 +149,7 @@
         <button form="task-form" :disabled="busy" class="btn btn-primary">Create task</button>
       </template>
     </Modal>
+    <HoldModal v-if="detail" v-model="holding" :subtitle="detail.task.subject" :busy="busy" @confirm="hold" />
   </section>
 </template>
 <script setup>
@@ -165,6 +169,7 @@ import { projectOptions } from '@/data/pickers'
 import { usePageLength } from '@/data/paging'
 import { api, STATUS_LABEL, formatDate, fromNow, dueIn, safeFile } from '@/data/ops'
 import PhotoButtons from '@/components/ops/PhotoButtons.vue'
+import HoldModal from '@/components/ops/HoldModal.vue'
 
 const route = useRoute()
 const props = defineProps({ manager: Boolean })
@@ -228,7 +233,14 @@ const back = () =>
     await list(start.value)
   })
 const open = (name) => run(async () => setDetail(await api('projectit.tasks.get_task', { name })))
-const saveStatus = (status) => run(async () => setDetail(await api('projectit.tasks.update_status', { name: detail.value.task.name, status, modified: detail.value.task.modified })))
+const changeStatus = (status, extra = {}) => run(async () => setDetail(await api('projectit.tasks.update_status', { name: detail.value.task.name, status, modified: detail.value.task.modified, ...extra })))
+// On hold asks why, and who to tell in chat.
+const holding = ref(false)
+const saveStatus = (status) => (status === 'Pending Review' ? (holding.value = true) : changeStatus(status))
+const hold = ({ reason, notify }) =>
+  changeStatus('Pending Review', { reason, notify }).then(() => {
+    if (detail.value?.task.status === 'Pending Review') holding.value = false
+  })
 async function comment(content) {
   busy.value = true
   error.value = ''

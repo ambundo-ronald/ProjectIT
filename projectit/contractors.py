@@ -40,7 +40,7 @@ ALLOWED = {"login", "logout", "frappe.handler.logout", "frappe.auth.get_logged_u
     # Their jobs: the same screen as our technicians (narrowed by projectit.permissions, redacted in work_orders.detail).
     "projectit.work_orders.get_work_order", "projectit.work_orders.update_work_order",
     "projectit.work_orders.toggle_step", "projectit.work_orders.add_comment", "projectit.work_orders.attach_photo",
-    "projectit.work_orders.on_my_way",
+    "projectit.work_orders.on_my_way", "projectit.work_orders.sign_off",
     "projectit.procedures.answer", "projectit.procedures.get_procedure",
     "projectit.timer.start", "projectit.timer.stop", "projectit.timer.add_time", "projectit.timer.update_entry",
     "projectit.timer.delete_entry",

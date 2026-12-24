@@ -8,6 +8,7 @@
   "work_order",
   "user",
   "source",
+  "paused",
   "column_break_time",
   "started_at",
   "ended_at",
@@ -45,6 +46,14 @@
    "read_only": 1
   },
   {
+   "default": "0",
+   "description": "Stopped because the job went on hold. The clock starts again when the job is resumed.",
+   "fieldname": "paused",
+   "fieldtype": "Check",
+   "label": "Paused by Hold",
+   "read_only": 1
+  },
+  {
    "fieldname": "column_break_time",
    "fieldtype": "Column Break"
   },
@@ -73,7 +82,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-15 10:00:00.000000",
+ "modified": "2026-12-24 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Projectit",
  "name": "Techy Time Log",

@@ -67,6 +67,10 @@
             <span v-if="data.manager">Ready for review. Approve it to complete the job, or send it back with what still needs doing.</span>
             <span v-else>Sent for review. A manager will check it and complete the job.</span>
           </p>
+          <p v-else-if="onHold && wo.custom_hold_reason" class="mt-4 flex items-start gap-2 rounded-lg bg-violet-50 px-3 py-2.5 text-sm text-violet-800" role="status">
+            <FeatherIcon name="pause-circle" class="mt-0.5 h-4 w-4 shrink-0" />
+            <span><span class="font-semibold">On hold:</span> {{ wo.custom_hold_reason }}</span>
+          </p>
 
           <!-- Status stepper -->
           <ol v-if="wo.status !== 'Cancelled'" class="mt-5 grid grid-cols-4 gap-1.5" aria-label="Status">
@@ -132,6 +136,25 @@
         <FailureCard v-if="data.failure && (data.failure.has_machine || data.failure.problem || data.failure.required || ['Corrective', 'Inspection', 'Safety'].includes(wo.custom_work_category))" :failure="data.failure" :work-order="wo.name" @updated="set" @error="warn" />
         <PartsCard v-if="data.parts && (data.parts.rows.length || data.parts.can_edit)" :parts="data.parts" :work-order="wo.name" @updated="set" @error="warn" @reload="load" />
         <LabourCard v-if="data.billing?.customer" :billing="data.billing" :logged="data.timer?.total || 0" :work-order="wo.name" @updated="set" @error="warn" />
+        <!-- Customer sign-off -->
+        <div v-if="data.signoff && (data.signoff.needed || data.signoff.done)" id="signoff" class="card p-5">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="card-title">Customer sign-off</h2>
+            <span v-if="data.signoff.signature || data.signoff.in_procedure" class="inline-flex items-center gap-1 text-sm font-medium text-green-600"><FeatherIcon name="check-circle" class="h-4 w-4" />Signed</span>
+            <span v-else-if="data.signoff.reason" class="text-sm font-medium text-amber-600">Not signed</span>
+            <span v-else class="text-sm text-gray-500">Waiting</span>
+          </div>
+          <div v-if="data.signoff.signature" class="mt-3">
+            <img :src="data.signoff.signature" :alt="`Signature of ${data.signoff.signed_by}`" class="palette-light max-h-28 rounded-lg border border-gray-200 bg-white p-2" />
+            <p class="mt-2 text-sm text-gray-600">{{ data.signoff.signed_by }}<span v-if="data.signoff.signed_at"> · {{ fromNow(data.signoff.signed_at) }}</span><span v-if="data.signoff.pending"> · saved on this phone, waiting to send</span></p>
+          </div>
+          <p v-else-if="data.signoff.reason" class="mt-2 text-sm text-gray-700">{{ data.signoff.reason }}</p>
+          <p v-else-if="data.signoff.in_procedure" class="mt-2 text-sm text-gray-600">The customer signed in the procedure above.</p>
+          <p v-else class="mt-1 text-sm text-gray-500">When the work is done, hand the phone to the customer to sign for it.</p>
+          <button v-if="data.can_write && !closed" class="btn mt-3" :class="data.signoff.done ? 'btn-ghost btn-sm text-gray-500' : 'btn-primary'" :disabled="busy" @click="signing = true">
+            <FeatherIcon name="edit-3" class="h-4 w-4" />{{ data.signoff.done ? 'Sign again' : 'Get customer signature' }}
+          </button>
+        </div>
         <ServiceReportCard v-if="data.report" :report="data.report" :work-order="wo.name" @updated="set" @error="warn" />
         <RatingCard v-if="data.rating" :rating="data.rating" :work-order="wo.name" />
         <InvestigationsCard v-if="!noLinks && ['Corrective', 'Inspection', 'Safety'].includes(wo.custom_work_category)" :key="wo.name" :work-order="wo.name" />
@@ -259,6 +282,18 @@
     <div v-if="actionBar" class="fixed inset-x-0 bottom-16 z-30 flex gap-2 border-t border-gray-200 bg-panel/95 p-3 backdrop-blur md:hidden">
       <button v-for="a in actions" :key="a.label" class="btn btn-lg flex-1" :class="a.style" :disabled="busy" @click="act(a)"><FeatherIcon :name="a.icon" class="h-5 w-5" />{{ a.short || a.label }}</button>
     </div>
+
+    <template v-if="data">
+      <HoldModal v-model="holding" :subtitle="wo.subject" :can-notify="!cv" :timer="!!data.timer?.running?.length" :busy="busy" @confirm="hold" />
+      <CustomerSignOff v-model="signing" :work-order="wo.name" @saved="signed" />
+      <Modal v-model="starting" :title="current === 'Pending Review' ? 'Resume work' : 'Start work'" subtitle="Start the timer too? It records your time on this job.">
+        <p class="text-sm text-gray-600">You can stop the timer at any time, and it pauses by itself if the job goes on hold.</p>
+        <template #footer>
+          <button type="button" class="btn btn-secondary" :disabled="busy" @click="startWork(false)">{{ current === 'Pending Review' ? 'Resume' : 'Start' }} without timer</button>
+          <button type="button" class="btn btn-primary" :disabled="busy" @click="startWork(true)"><FeatherIcon name="play" class="h-4 w-4" />Start timer too</button>
+        </template>
+      </Modal>
+    </template>
   </section>
 </template>
 <script setup>
@@ -287,6 +322,9 @@ import PhotoButtons from '@/components/ops/PhotoButtons.vue'
 import ProcedureSelect from '@/components/ops/ProcedureSelect.vue'
 import ContractorCard from '@/components/ops/ContractorCard.vue'
 import ContractorPayCard from '@/components/ops/ContractorPayCard.vue'
+import HoldModal from '@/components/ops/HoldModal.vue'
+import CustomerSignOff from '@/components/ops/CustomerSignOff.vue'
+import Modal from '@/components/ops/Modal.vue'
 import { ui } from '@/data/apps'
 import { api, loadMe, onRealtime, formatDate, fromNow, isOverdue, safeFile, displayStatus } from '@/data/ops'
 
@@ -406,7 +444,55 @@ function setStatus(status, extra = {}) {
     document.getElementById('failure')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     return
   }
+  if (finishing && data.value.signoff?.needed && !data.value.signoff.done) {
+    // Same rule the server enforces: the customer signs (or we say why not), then the job moves on.
+    afterSigning = { status, extra }
+    signing.value = true
+    return
+  }
+  if (status === 'Pending Review' && !extra.review) {
+    holding.value = true
+    return
+  }
+  if (status === 'Working' && offerTimer()) {
+    starting.value = true
+    return
+  }
   update({ status, ...extra })
+}
+
+// Putting a job on hold asks why, and who to tell in chat.
+const holding = ref(false)
+const onHold = computed(() => wo.value.status === 'Pending Review' && !Number(wo.value.custom_review_requested))
+const hold = ({ reason, notify }) =>
+  update({ status: 'Pending Review', reason, notify }).then(() => {
+    if (onHold.value) holding.value = false
+  })
+
+// Starting or resuming work offers the timer, so it is not forgotten. A clock the hold paused carries on by itself.
+const starting = ref(false)
+function offerTimer() {
+  const t = data.value.timer
+  return !!t?.can_start && !t.mine && !(onHold.value && t.mine_paused)
+}
+function startWork(withTimer) {
+  const done = () => (starting.value = false)
+  if (!withTimer) return update({ status: 'Working' }).then(done)
+  return run(async () => timed(await api('projectit.timer.start', { work_order: wo.value.name })))
+    .then(done)
+    .catch((e) => warn(e.message))
+}
+
+// The customer's sign-off, asked for when the job is sent for review or completed without one.
+const signing = ref(false)
+let afterSigning = null
+// Closed without signing: the status change it was asked for does not go ahead.
+watch(signing, (open) => !open && setTimeout(() => (afterSigning = null)))
+function signed(result) {
+  set(result)
+  const next = afterSigning
+  afterSigning = null
+  if (next) setStatus(next.status, next.extra)
 }
 const cancel = () => window.confirm('Cancel this work order?') && setStatus('Cancelled')
 const saveAssignees = () => update({ assignees: assignees.value }).then(() => (editing.value = false))

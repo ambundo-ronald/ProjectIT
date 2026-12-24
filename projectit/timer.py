@@ -1,8 +1,9 @@
 """Job timer: technicians start and stop a clock on a work order, MaintainX style.
 
 Each stretch of work is a Techy Time Log (who, from, to, hours). A person runs one clock at a time, so
-starting on another job stops the first one. Putting a job on hold, completing or cancelling it stops
-every clock on it. Forgotten clocks are fixed by editing the entry, and missed time is added by hand.
+starting on another job stops the first one. Putting a job on hold pauses every clock on it, and resuming the
+job starts them again (the job clock carries on from where it was). Completing or cancelling a job stops every
+clock on it. Forgotten clocks are fixed by editing the entry, and missed time is added by hand.
 
 The job's labour hours (what is invoiced) follow the logged total until someone types other hours, e.g.
 a manager billing a minimum call-out; typed hours are then kept and the card offers the logged total.
@@ -17,7 +18,7 @@ from frappe.utils import add_to_date, cint, flt, get_datetime, now_datetime, tim
 from projectit import ops
 
 DOCTYPE = "Techy Time Log"
-FIELDS = ["name", "work_order", "user", "started_at", "ended_at", "hours", "source"]
+FIELDS = ["name", "work_order", "user", "started_at", "ended_at", "hours", "source", "paused"]
 MAX_MINUTES = 24 * 60  # one entry; longer means the clock was left running
 OFFLINE_HOURS = 72  # how far back a phone that was offline may date a start or stop
 CLOSED = ("Completed", "Cancelled")
@@ -191,17 +192,44 @@ def stop(work_order, entry=None, at=None):
     return _finished(doc.name, {doc.name: before})
 
 
-def stop_all(doc):
-    """The job went on hold, was completed or cancelled: stop every clock on it (Task on_update)."""
+def stop_all(doc, pause=False):
+    """The job was completed or cancelled, or (`pause`) went on hold: stop every clock on it (Task on_update).
+    Paused clocks are marked, so resuming the job starts them again."""
+    if not pause:
+        clear_paused(doc.name)
     running = _running(work_order=doc.name)
     if not running:
         return
     before = logged_total(doc.name)
     for row in running:
         _close(row)
+        if pause:
+            frappe.db.set_value(DOCTYPE, row.name, "paused", 1, update_modified=False)
     hours = _sync(doc.name, before)
     if hours is not None:
         doc.custom_labour_hours = hours
+
+
+def clear_paused(work_order):
+    """Forget which clocks the job's hold paused (it was resumed, completed or cancelled)."""
+    frappe.db.set_value(DOCTYPE, {"work_order": work_order, "paused": 1}, "paused", 0, update_modified=False)
+
+
+def resume_paused(doc):
+    """The job came off hold: start again the clocks its hold paused. Someone whose clock is now running on another
+    job keeps that one (starting here would stop it); they can start this one themselves."""
+    paused = frappe.get_all(DOCTYPE, filters={"work_order": doc.name, "paused": 1}, pluck="user")
+    clear_paused(doc.name)
+    started = []
+    for user in dict.fromkeys(paused):
+        if _running(user=user):
+            continue
+        frappe.get_doc({"doctype": DOCTYPE, "work_order": doc.name, "user": user, "started_at": now_datetime(),
+            "source": "Timer"}).insert(ignore_permissions=True)
+        started.append(user)
+    # Their open screens and running-timer banner refresh on this event.
+    ops.push(started, "techy_work_order", {"name": doc.name})
+    return started
 
 
 def _minutes(value):
@@ -281,6 +309,8 @@ def summary(doc, can_write):
         mine.earlier = earlier(doc.name, me)
     return {"entries": rows, "total": total, "running": [r for r in rows if not r.ended_at],
         "mine": mine,
+        # My clock was paused by the job's hold: resuming the job starts it again by itself.
+        "mine_paused": any(r.paused and r.user == me for r in rows),
         "can_start": bool(can_write) and doc.status not in CLOSED and not invoiced,
         "can_add": bool(can_write) and not invoiced, "manager": manager,
         "labour_hours": flt(doc.get("custom_labour_hours"))}

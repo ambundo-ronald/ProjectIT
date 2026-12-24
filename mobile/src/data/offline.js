@@ -144,9 +144,20 @@ const WRITES = {
       if (a.status) {
         d.work_order.status = a.status
         d.work_order.custom_review_requested = a.status === 'Pending Review' && Number(a.review) ? 1 : 0
+        d.work_order.custom_hold_reason = a.status === 'Pending Review' && !Number(a.review) ? a.reason || null : null
       }
     },
     label: (a) => (a.status ? `Status: ${a.status === 'Working' ? 'In progress' : a.status === 'Pending Review' ? (Number(a.review) ? 'Sent for review' : 'On hold') : a.status}` : 'Job update'),
+  },
+  'projectit.work_orders.sign_off': {
+    job: (a) => a.name,
+    apply(d, a, ctx) {
+      const signed = a.signature
+        ? { signature: `data:image/png;base64,${a.signature}`, signed_by: a.signed_by, signed_at: ctx.now, reason: null }
+        : { signature: null, signed_by: null, signed_at: null, reason: a.reason }
+      d.signoff = { ...(d.signoff || {}), ...signed, done: true, pending: true }
+    },
+    label: () => 'Customer sign-off',
   },
   'projectit.work_orders.add_comment': {
     job: (a) => a.name,

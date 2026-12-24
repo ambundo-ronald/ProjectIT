@@ -65,6 +65,8 @@ Technicians send a finished job **for review**, and a manager approves it (compl
 - The board groups work orders by status: Open (including ERPNext Overdue), In progress (Working), On hold / review (Pending Review) and Done (Completed). The list view adds status filters and search.
 - Technicians see the work orders assigned to them or created by them. They can start, hold, complete and reopen them, tick checklist steps, add photos and post updates. They can create work orders but assign them only to themselves.
 - Managers can also cancel work orders and change the assignees, priority and due date.
+- **On hold:** putting a job (or a project task) on hold asks why, with quick picks such as *Waiting for parts*. The reason shows on the job and in its updates. Optionally pick people to tell: each gets the reason as a direct message in chat, with a link to the job. Contractors don't get this option.
+- **Customer sign-off:** a job for a customer (the work order's customer, or its project's) is signed by the customer when the work is done. **Send for review** or **Mark complete** asks for it: the customer's name and signature on the phone, or why they could not sign (nobody on site, say). A signature step in the job's procedure counts too. The signature goes on the service report. It works offline and is sent when the phone has signal. Internal jobs without a customer don't need it. In ERPNext the sign-off is in the Task's *Customer Sign-off* section.
 - ERPNext rules still apply. A group work order cannot be completed until its checklist steps are done. If a Task Workflow is active, status buttons are replaced by a link to Desk.
 - Updates support `@mentions`. Type `@` and pick a person; that person receives a notification.
 - When a work order has a project and a chat channel is linked to that project, its creation and completion are posted to the channel.
@@ -368,10 +370,11 @@ Managers can change the billing of any line until the job is invoiced. Each mach
 
 The **Time on job** card on each work order has a **Start timer** button.
 
-- **Starting:** the clock runs for the person who pressed it. Starting it moves an open or on-hold job to *In progress*.
+- **Starting:** the clock runs for the person who pressed it. Starting it moves an open or on-hold job to *In progress*. Pressing **Start work** or **Resume work** asks whether to start the timer too, so it isn't forgotten.
 - **One clock per person:** starting on another job stops the clock on the first one.
 - **Running banner:** while your clock runs, a bar at the top of every Ops screen shows the job and the time. Tap it to go back to the job.
-- **Stopping:** press **Stop**. Putting the job on hold, completing it or cancelling it stops every clock on it, including teammates' clocks.
+- **Stopping:** press **Stop**. Completing or cancelling the job stops every clock on it, including teammates' clocks.
+- **On hold:** putting the job on hold pauses every clock on it. Resuming the job starts them again, and the time carries on from where it was. Someone who started a clock on another job meanwhile keeps that one and can restart this one themselves.
 - **Several people:** each person runs their own clock. The card shows who is on the job now. Managers can stop someone else's clock.
 - **Corrections:**
   - **Add time you forgot to clock** records time without the clock. Managers can record it for an assignee.
