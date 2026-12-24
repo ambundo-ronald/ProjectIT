@@ -113,6 +113,61 @@ class TimerTests(OpsTestCase):
             self.t.update_entry("L1", 30)
 
 
+    def test_hold_pauses_every_clock(self):
+        self.t._running = MagicMock(return_value=[entry("L1", "TASK-1"), entry("L2", "TASK-1", "tom@example.com")])
+        self.t._sync = MagicMock(return_value=None)
+        self.t.stop_all(Dict(name="TASK-1"), pause=True)
+        self.assertEqual(self.t._close.call_count, 2)
+        paused = [c.args for c in self.frappe.db.set_value.call_args_list]
+        self.assertEqual(paused, [("Techy Time Log", "L1", "paused", 1), ("Techy Time Log", "L2", "paused", 1)])
+
+    def test_completing_forgets_paused_clocks(self):
+        self.t._running = MagicMock(return_value=[])
+        self.t.stop_all(Dict(name="TASK-1"))
+        self.frappe.db.set_value.assert_called_once_with("Techy Time Log", {"work_order": "TASK-1", "paused": 1},
+            "paused", 0, update_modified=False)
+
+    def test_resuming_starts_paused_clocks_again(self):
+        self.frappe.get_all.return_value = ["tech@example.com", "tom@example.com"]
+        # Tom started a clock on another job meanwhile: he keeps that one.
+        self.t._running = MagicMock(side_effect=lambda user=None, work_order=None:
+            [entry("L9", "TASK-9", "tom@example.com")] if user == "tom@example.com" else [])
+        started = self.t.resume_paused(Dict(name="TASK-1"))
+        self.assertEqual(started, ["tech@example.com"])
+        inserted = self.frappe.get_doc.call_args.args[0]
+        self.assertEqual((inserted["user"], inserted["work_order"], inserted["source"]),
+            ("tech@example.com", "TASK-1", "Timer"))
+
+
+class HoldAndSignOffTests(OpsTestCase):
+    def test_a_hold_needs_a_reason(self):
+        with self.assertRaises(ValidationError):
+            self.wo.hold_details("  ", None)
+
+    def test_hold_tells_the_people_chosen_but_not_me(self):
+        self.wo.contractors.is_contractor = MagicMock(return_value=False)
+        self.frappe.get_all.return_value = ["tom@example.com", "tech@example.com"]
+        hold = self.wo.hold_details("Waiting for parts", ["tom@example.com", "tech@example.com"])
+        self.assertEqual(hold, {"reason": "Waiting for parts", "notify": ["tom@example.com"]})
+
+    def test_on_hold_is_pending_review_without_a_review_request(self):
+        self.assertTrue(self.wo.on_hold(Dict(status="Pending Review", custom_review_requested=0)))
+        self.assertFalse(self.wo.on_hold(Dict(status="Pending Review", custom_review_requested=1)))
+        self.assertFalse(self.wo.on_hold(Dict(status="Working")))
+        self.assertFalse(self.wo.on_hold(None))
+
+    def test_customer_jobs_need_a_sign_off(self):
+        self.wo.procedures.signed = MagicMock(return_value=False)
+        job = Dict(name="TASK-1", custom_customer="Acme", project=None)
+        with self.assertRaises(ValidationError):
+            self.wo.check_signoff(job, "completing it")
+        job.custom_no_signature_reason = "Nobody on site"
+        self.wo.check_signoff(job, "completing it")  # saying why counts
+        self.wo.check_signoff(Dict(name="TASK-2", custom_customer=None, project=None), "completing it")  # internal job
+        self.wo.procedures.signed = MagicMock(return_value=True)
+        self.wo.check_signoff(Dict(name="TASK-3", custom_customer="Acme", project=None), "completing it")
+
+
 class TimerReportTests(OpsTestCase):
     def test_technician_hours_come_from_the_timer(self):
         reports = importlib.import_module("projectit.reports")

@@ -16,7 +16,7 @@ from projectit import (billing, contractors, equipment as installed, failures, m
 FIELDS = ["name", "subject", "status", "priority", "exp_end_date", "custom_work_category", "custom_asset",
     "custom_location", "custom_equipment", "custom_customer", "project", "is_group", "progress", "owner", "creation",
     "modified", "custom_respond_by", "custom_fix_by", "custom_started_at", "custom_completed_at", "custom_review_requested",
-    "custom_on_way_at", "custom_on_way_by", "custom_eta_minutes"]
+    "custom_on_way_at", "custom_on_way_by", "custom_eta_minutes", "custom_hold_reason"]
 ON_WAY_HOURS = 12  # "On my way" again after this long is a new trip
 ETA_CHOICES = (15, 30, 60, 120)
 ON_WAY_LATE_MINUTES = 45  # an offline "On my way" older than this is recorded without messaging the customer
@@ -147,7 +147,7 @@ def detail(doc):
         "meters": meters.for_machine(doc.custom_equipment, None if doc.custom_equipment else doc.custom_asset),
         "report": service_report.summary(doc, can_write), "timer": timer.summary(doc, can_write),
         "failure": failures.summary(doc, can_write), "rating": ratings.summary(doc),
-        "promise": sla.summary(doc),
+        "promise": sla.summary(doc), "signoff": signoff(doc),
         "pm_log": doc.custom_asset_maintenance_log, "workflow": _workflow(), "can_write": can_write,
         "manager": ops.manager(), "mine": permissions.is_mine(doc),
         "can_take": not ops.manager() and permissions.is_available(doc), "on_way": on_way(doc)}
@@ -314,13 +314,62 @@ def ready_for_review(doc):
     if doc.get("custom_asset_maintenance_log") and frappe.db.get_value("Asset Maintenance Log",
             doc.custom_asset_maintenance_log, "has_certificate") and not ops.files("Task", doc.name):
         frappe.throw(_("This preventive maintenance task requires a certificate. Attach a photo or file first."))
+    check_signoff(doc, _("sending it for review"))
+
+
+# Customer sign-off ---------------------------------------------------------------------------------------------
+# A job done for a customer is signed by them when the work is finished, or the technician says why they could not
+# sign (nobody on site, say). A signature step in the job's procedure counts too.
+
+def needs_signoff(doc):
+    """Jobs for a customer: the work order's own customer, or its project's."""
+    return bool(doc.get("custom_customer")
+        or (doc.get("project") and frappe.db.get_value("Project", doc.project, "customer")))
+
+
+def signoff(doc):
+    """The sign-off card on the job page."""
+    in_procedure = procedures.signed(doc.name)
+    return {"needed": needs_signoff(doc), "signed_by": doc.get("custom_signed_by"),
+        "signed_at": doc.get("custom_signed_at"), "signature": doc.get("custom_signature"),
+        "reason": doc.get("custom_no_signature_reason"), "in_procedure": in_procedure,
+        "done": bool(doc.get("custom_signature") or doc.get("custom_no_signature_reason") or in_procedure)}
+
+
+def check_signoff(doc, doing):
+    if needs_signoff(doc) and not signoff(doc)["done"]:
+        frappe.throw(_("Get the customer's signature before {0}, or say why they could not sign.").format(doing))
+
+
+@frappe.whitelist(methods=["POST"])
+@idempotent
+def sign_off(name, signed_by=None, signature=None, reason=None):
+    """Record the customer's signature (a PNG, base64) and name, or `reason` why they could not sign."""
+    doc = _work_order(name, write=True)
+    if doc.status in ("Completed", "Cancelled"):
+        frappe.throw(_("This job is closed."))
+    if signature:
+        signed_by = ops.text(signed_by, "the name of the person signing", 140)
+        file = ops.save_photo("Task", doc.name, signature, "signature")
+        doc.update({"custom_signature": file.file_url, "custom_signed_by": signed_by,
+            "custom_signed_at": now_datetime(), "custom_no_signature_reason": None})
+        note = _("{0} signed off the job.").format(signed_by)
+    else:
+        reason = ops.text(reason, "why the customer could not sign", 500)
+        doc.update({"custom_signature": None, "custom_signed_by": None, "custom_signed_at": None,
+            "custom_no_signature_reason": reason})
+        note = _("Not signed by the customer: {0}").format(reason)
+    doc.save()
+    doc.add_comment("Info", escape(note))
+    return get_work_order(doc.name)
 
 
 @frappe.whitelist(methods=["POST"])
 def update_work_order(name, modified, status=None, priority=None, due_date=None, assignees=None, review=None,
-        reason=None):
+        reason=None, notify=None):
     """Change a job. `review=1` with Pending Review sends it for a manager to check; a manager moving a job under
-    review back to work sends it back (with an optional `reason` for the technician)."""
+    review back to work sends it back (with an optional `reason` for the technician). Putting a job on hold
+    (Pending Review without review) needs a `reason`; the people in `notify` get it as a chat message."""
     from frappe.desk.form.assign_to import add, remove
     doc = _work_order(name, write=True)
     manager = ops.manager()
@@ -328,6 +377,7 @@ def update_work_order(name, modified, status=None, priority=None, due_date=None,
         frappe.throw(_("This work order changed. Refresh it before saving."))
     was_review = cint(doc.get("custom_review_requested"))
     sent_back = False
+    hold = None
     if status and (status != doc.status or (status == "Pending Review" and cint(review) != was_review)):
         if _workflow():
             frappe.throw(_("Tasks use an ERPNext Workflow. Use its workflow actions in Desk."))
@@ -337,6 +387,11 @@ def update_work_order(name, modified, status=None, priority=None, due_date=None,
         review_now = status == "Pending Review" and cint(review)
         if review_now and not was_review:
             ready_for_review(doc)
+        if status == "Completed":
+            check_signoff(doc, _("completing it"))
+        if status == "Pending Review" and not review_now:
+            hold = hold_details(reason, notify)
+            doc.custom_hold_reason = hold["reason"]
         sent_back = bool(was_review and manager and status in ("Open", "Working"))
         doc.status = status
         doc.custom_review_requested = 1 if review_now else 0
@@ -374,7 +429,28 @@ def update_work_order(name, modified, status=None, priority=None, due_date=None,
         note = ops.text(reason, "the reason", 1000, required=False)
         doc.add_comment("Comment", escape(_("Sent back: {0}").format(note) if note else _("Sent back for more work.")))
         ops.notify(_assignees([doc.name])[doc.name], _("Sent back: {0}").format(doc.subject), "Task", doc.name)
+    if hold:
+        tell_hold(doc, hold, "work-order")
     return get_work_order(doc.name)
+
+
+def hold_details(reason, notify):
+    """A hold's reason (required) and the staff to tell (optional), checked before anything is saved."""
+    reason = ops.text(reason, "why it is on hold", 1000)
+    people = [u for u in ops.active_users(notify) if u != frappe.session.user]
+    if people and contractors.is_contractor():
+        frappe.throw(_("Tell the office about the hold in the job's updates instead."), frappe.PermissionError)
+    return {"reason": reason, "notify": people}
+
+
+def tell_hold(doc, hold, kind):
+    """After a work order or task went on hold: note why on it, and message the people chosen in chat."""
+    doc.add_comment("Comment", escape(_("On hold: {0}").format(hold["reason"])))
+    if hold["notify"]:
+        from projectit.chat import send_direct
+        message = _("⏸ Put [[{0}:{1}]] on hold: {2}").format(kind, doc.name, hold["reason"])
+        for user in hold["notify"]:
+            send_direct(user, message)
 
 
 def _assign(doc, users):
@@ -491,6 +567,17 @@ def _announce(doc, verb):
 FINISHED = ("Pending Review", "Completed")
 
 
+def on_hold(doc):
+    """On hold is Pending Review without a review request (Techy shows it as "On hold")."""
+    return bool(doc) and doc.get("status") == "Pending Review" and not cint(doc.get("custom_review_requested"))
+
+
+def _clear_hold_reason(doc):
+    """A job or task that is no longer on hold has no hold reason."""
+    if doc.get("custom_hold_reason") and not on_hold(doc):
+        doc.custom_hold_reason = None
+
+
 def _stamp_times(doc):
     """Record when a job was first started and when it was completed, for the reports."""
     if not doc.get("custom_work_order") or not doc.has_value_changed("status"):
@@ -514,7 +601,8 @@ GUARDED_FIELDS = ("custom_work_order", "custom_customer", "custom_service_contra
     "custom_labour_mode", "custom_labour_hours", "custom_labour_rate", "custom_flat_fee", "custom_sales_invoice",
     "custom_review_requested", "custom_sent_back", "custom_rating", "custom_rating_comment", "custom_rated_on",
     "custom_rating_key", "custom_sla_contract", "custom_respond_by", "custom_fix_by", "custom_contractor",
-    "custom_contractor_state", "custom_contractor_purchases", "custom_started_at", "custom_completed_at")
+    "custom_contractor_state", "custom_contractor_purchases", "custom_started_at", "custom_completed_at",
+    "custom_signed_by", "custom_signed_at", "custom_signature", "custom_no_signature_reason")
 
 
 def _from_techy_screen():
@@ -569,6 +657,7 @@ def validate_task(doc, method=None):
     maintenance task requires a certificate but has no file."""
     guard_task(doc)
     _stamp_times(doc)
+    _clear_hold_reason(doc)
     sla.stamp(doc)
     if doc.status != "Completed" or not doc.has_value_changed("status"):
         return
@@ -591,7 +680,12 @@ def on_task_update(doc, method=None):
     people = set(_assignees([doc.name])[doc.name]) | {doc.owner}
     ops.push(people, "techy_work_order", {"name": doc.name, "status": doc.status})
     if doc.status in ("Pending Review", "Completed", "Cancelled"):
-        timer.stop_all(doc)
+        # On hold the clocks pause, and start again when the job is resumed.
+        timer.stop_all(doc, pause=on_hold(doc))
+    elif doc.status == "Working" and on_hold(doc.get_doc_before_save()):
+        timer.resume_paused(doc)
+    else:
+        timer.clear_paused(doc.name)
     if doc.status != "Completed":
         return
     if doc.custom_asset_maintenance_log:

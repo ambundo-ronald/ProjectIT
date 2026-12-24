@@ -137,13 +137,16 @@ def get_task(name):
         fields=["name", "file_name", "file_url"], limit_page_length=50)
     task = {field: doc.get(field) for field in FIELDS}
     task["project_name"] = frappe.db.get_value("Project", doc.project, "project_name")
+    task["hold_reason"] = doc.get("custom_hold_reason")
     return {"task": task, "description": strip_html(doc.description or ""),
         "children": children, "comments": comments, "files": files, "workflow": _workflow(),
         "can_write": frappe.has_permission("Task", "write", doc=doc), "manager": _manager()}
 
 
 @frappe.whitelist(methods=["POST"])
-def update_status(name, status, modified):
+def update_status(name, status, modified, reason=None, notify=None):
+    """Change a task's status. Putting it on hold (Pending Review) needs a `reason`; the people in `notify` get it
+    as a chat message."""
     doc = _task(name, write=True)
     if _workflow():
         frappe.throw(_("This task uses an ERPNext Workflow. Use its workflow actions in Desk."))
@@ -154,8 +157,17 @@ def update_status(name, status, modified):
         frappe.throw(_("Change this job from its work order screen."), frappe.PermissionError)
     if str(doc.modified) != str(modified):
         frappe.throw(_("This task changed. Refresh it before saving."))
+    hold = None
+    if status == "Pending Review" and doc.status != status:
+        from projectit.work_orders import hold_details
+        hold = hold_details(reason, notify)
     doc.status = status
+    if hold:
+        doc.custom_hold_reason = hold["reason"]
     doc.save()  # Native dependency/group validation, progress, audit and ToDo closure.
+    if hold:
+        from projectit.work_orders import tell_hold
+        tell_hold(doc, hold, "task")
     return get_task(doc.name)
 
 

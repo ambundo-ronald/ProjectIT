@@ -142,6 +142,11 @@ def open_direct(user):
     return {"name": name}
 
 
+def send_direct(user, content):
+    """A direct message from the current user to `user` (for example why a job went on hold)."""
+    return post_message(open_direct(user)["name"], content)
+
+
 @frappe.whitelist(methods=["POST"])
 def join_channel(name):
     doc = _channel(name, member=False)
